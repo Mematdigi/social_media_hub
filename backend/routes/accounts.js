@@ -395,7 +395,8 @@ router.get('/oauth/:platform', async (req, res) => {
         ? 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts'
         : 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,business_management';
 
-      // Facebook Login for Business: send config_id instead of scope when set in .env
+      // 🆕 Facebook Login for Business: send config_id instead of scope when one is set in .env
+      //    (FACEBOOK_CONFIG_ID / INSTAGRAM_CONFIG_ID). Not set → the scope list is sent, exactly as before.
       const configId = platform === 'facebook' ? process.env.FACEBOOK_CONFIG_ID : process.env.INSTAGRAM_CONFIG_ID;
       const permissionParam = configId
         ? `&config_id=${encodeURIComponent(configId)}`
@@ -405,7 +406,7 @@ router.get('/oauth/:platform', async (req, res) => {
         `https://www.facebook.com/v19.0/dialog/oauth?` +
         `client_id=${credentials.clientId}` +
         `&redirect_uri=${encodeURIComponent(redirectUri)}` +
-        permissionParam +
+        permissionParam +                                   // 🆕 was: `&scope=${encodeURIComponent(scope)}` +
         `&state=${state}` +
         `&response_type=code` +
         `&auth_type=rerequest`;
