@@ -12,6 +12,7 @@ import { getPlatformConfig } from '../../utils/platformConfig';
 import { cn } from '../../lib/utils';
 import { accountsAPI } from '../../services/api';
 import { toast } from 'sonner';
+import { MetaBetaAccess } from './MetaBetaAccess'; // 🆕 Facebook/Instagram beta access
 
 // 🆕 Facebook Login for Business configuration (Meta App Dashboard → Facebook Login for Business → Configurations).
 // Sent instead of the scope list. Override with REACT_APP_FB_CONFIG_ID in frontend/.env; set it to empty to send scope again.
@@ -353,6 +354,9 @@ export const PlatformCard = ({
           </div>
         ) : oauthSupported ? (
           <div className="mt-auto pt-4">
+            {(platform === 'facebook' || platform === 'instagram') && (
+              <MetaBetaAccess platformName={config.name} />
+            )}
             {connectError && (
               <div className="flex items-start gap-1 text-xs text-red-500 mb-2 bg-red-50 p-2 rounded-md">
                 <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" />

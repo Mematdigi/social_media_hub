@@ -2,6 +2,7 @@ const express       = require('express');
 const { v4: uuidv4 }= require('uuid');
 const axios         = require('axios');
 const SocialAccount = require('../models/SocialAccount');
+const MetaTesterRequest = require('../models/MetaTesterRequest'); // 🆕 beta access
 const PLATFORMS     = require('../config/platforms');
 const authMiddleware= require('../middleware/auth');
 const { encrypt, decrypt } = require('../utils/encryption');
@@ -515,6 +516,11 @@ router.get('/oauth/:platform/callback', async (req, res) => {
       } else {
         await saveInstagramAccount(userId, tokenRes.data.access_token);
       }
+      // 🆕 Beta access: a user who could connect has clearly accepted the Meta tester invite
+      MetaTesterRequest.updateOne(
+        { userId, status: { $in: ['pending', 'invited'] } },
+        { $set: { status: 'active', updatedAt: new Date() } }
+      ).catch(() => {});
       return sendPopupMessage(res, platform, true);
     }
 

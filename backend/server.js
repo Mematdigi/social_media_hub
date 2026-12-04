@@ -17,6 +17,7 @@ const aiRoutes = require('./routes/ai');
 const agentRoutes = require('./routes/agent'); // 🆕 AI Agent
 const creditRoutes = require('./routes/credits'); // 🆕 AI credits & plans
 const adminRoutes = require('./routes/admin');     // 🆕 Admin page
+const metaAccessRoutes = require('./routes/metaAccess'); // 🆕 Facebook/Instagram beta access (Meta testers)
 const paymentRoutes = require('./routes/payments'); // 🆕 Razorpay (website)
 const aiUsage = require('./services/aiUsageService'); // 🆕 exact cost of every AI call
 const razorpay = require('./services/razorpayService');
@@ -58,6 +59,7 @@ app.use('/api/ai', aiRoutes);
 app.use('/api/agent', agentRoutes); // 🆕 AI Agent
 app.use('/api/credits', creditRoutes); // 🆕 AI credits & plans
 app.use('/api/admin', adminRoutes);     // 🆕 Admin page
+app.use('/api/meta-access', metaAccessRoutes); // 🆕 Facebook/Instagram beta access requests
 app.use('/api/payments', paymentRoutes); // 🆕 Razorpay (website)
 
 // Health check
