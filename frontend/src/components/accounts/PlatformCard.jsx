@@ -13,6 +13,10 @@ import { cn } from '../../lib/utils';
 import { accountsAPI } from '../../services/api';
 import { toast } from 'sonner';
 
+// 🆕 Facebook Login for Business configuration (Meta App Dashboard → Facebook Login for Business → Configurations).
+// Sent instead of the scope list. Override with REACT_APP_FB_CONFIG_ID in frontend/.env; set it to empty to send scope again.
+const FB_CONFIG_ID = process.env.REACT_APP_FB_CONFIG_ID ?? '2188021392139063';
+
 const API_URL   = process.env.REACT_APP_BACKEND_URL;
 const TOKEN_KEY = 'socialhub_token';
 
@@ -84,7 +88,7 @@ export const PlatformCard = ({
       `https://www.facebook.com/v19.0/dialog/oauth?` +
       `client_id=${FACEBOOK_CLIENT_ID}` +
       `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-      `&scope=${encodeURIComponent(SCOPE)}` +
+      (FB_CONFIG_ID ? `&config_id=${FB_CONFIG_ID}` : `&scope=${encodeURIComponent(SCOPE)}`) +  // 🆕 Facebook Login for Business
       `&state=${encodeURIComponent(STATE)}` +
       `&response_type=code` +
       `&auth_type=rerequest`;
@@ -118,7 +122,7 @@ export const PlatformCard = ({
       `https://www.facebook.com/v19.0/dialog/oauth?` +
       `client_id=${FACEBOOK_CLIENT_ID}` +
       `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-      `&scope=${encodeURIComponent(SCOPE)}` +
+      (FB_CONFIG_ID ? `&config_id=${FB_CONFIG_ID}` : `&scope=${encodeURIComponent(SCOPE)}`) +  // 🆕 Facebook Login for Business
       `&state=${encodeURIComponent(STATE)}` +
       `&response_type=code` +
       `&auth_type=rerequest`;
