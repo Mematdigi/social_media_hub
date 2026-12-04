@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 
 // 🆕 Facebook Login for Business configuration (Meta App Dashboard → Facebook Login for Business → Configurations).
 // Sent instead of the scope list. Override with REACT_APP_FB_CONFIG_ID in frontend/.env; set it to empty to send scope again.
-const FB_CONFIG_ID = process.env.REACT_APP_FB_CONFIG_ID ?? '2188021392139063';
+const FB_CONFIG_ID = process.env.REACT_APP_FB_CONFIG_ID ?? '1149064554200015';
 
 const API_URL   = process.env.REACT_APP_BACKEND_URL;
 const TOKEN_KEY = 'socialhub_token';
