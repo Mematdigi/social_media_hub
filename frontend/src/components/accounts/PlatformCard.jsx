@@ -84,7 +84,7 @@ export const PlatformCard = ({
       `https://www.facebook.com/v19.0/dialog/oauth?` +
       `client_id=${FACEBOOK_CLIENT_ID}` +
       `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-      `&scope=${encodeURIComponent(SCOPE)}` +
+      `&config_id=2188021392139063` +   // Facebook Login for Business configuration
       `&state=${encodeURIComponent(STATE)}` +
       `&response_type=code` +
       `&auth_type=rerequest`;
@@ -118,7 +118,7 @@ export const PlatformCard = ({
       `https://www.facebook.com/v19.0/dialog/oauth?` +
       `client_id=${FACEBOOK_CLIENT_ID}` +
       `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-      `&scope=${encodeURIComponent(SCOPE)}` +
+      `&config_id=2188021392139063` +   // Facebook Login for Business configuration
       `&state=${encodeURIComponent(STATE)}` +
       `&response_type=code` +
       `&auth_type=rerequest`;
