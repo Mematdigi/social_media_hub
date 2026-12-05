@@ -18,19 +18,19 @@ export const TrendingDashboard = () => {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.28 }}
+      transition={{ delay: 0.3, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
       data-testid="dashboard-trending"
-      className="bg-white rounded-3xl border border-slate-100 shadow-card overflow-hidden mb-10"
+      className="sh-card sh-card--accent overflow-hidden mb-6 sm:mb-8"
     >
-      <div className="flex items-center gap-3 p-4 sm:p-6 border-b border-slate-100">
-        <div className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-xl sm:rounded-2xl bg-gradient-to-br from-orange-500 via-pink-500 to-purple-500 flex items-center justify-center">
-          <Flame className="w-4 h-4 sm:w-5 sm:h-5 text-white" />
+      <div className="sh-card-header !justify-start">
+        <div className="sh-page-icon sh-grad-logo !w-10 !h-10 !rounded-xl">
+          <Flame className="!w-[18px] !h-[18px] text-white" />
         </div>
         <div className="min-w-0">
-          <h2 className="font-heading font-bold text-slate-900 text-base sm:text-lg">Trending today</h2>
-          <p className="text-xs sm:text-sm text-slate-500">
+          <h2 className="sh-card-title">Trending today</h2>
+          <p className="sh-card-subtitle">
             What people are searching and watching — click “Create post” and AI writes it for you
           </p>
         </div>

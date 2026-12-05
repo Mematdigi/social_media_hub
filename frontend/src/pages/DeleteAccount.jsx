@@ -46,24 +46,24 @@ export default function DeleteAccount() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+    <div className="min-h-screen min-h-[100dvh] sh-app-bg flex items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-lg">
         <div className="flex items-center gap-3 mb-8">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center">
-            <Sparkles className="w-5 h-5 text-white" />
+          <div className="sh-logo-mark sh-logo-mark--lg">
+            <Sparkles />
           </div>
           <span className="font-heading font-bold text-2xl text-slate-900">SocialHub</span>
         </div>
 
         {done ? (
-          <div className="rounded-2xl border border-emerald-200 bg-white p-8 text-center">
+          <div className="sh-card !border-emerald-200 p-6 sm:p-8 text-center">
             <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
             <h1 className="mt-3 font-heading text-2xl font-bold text-slate-900">Your account has been deleted</h1>
             <p className="mt-2 text-slate-600">Your SocialHub account and the data stored with it have been permanently removed.</p>
           </div>
         ) : (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-            <h1 className="font-heading text-2xl font-bold text-slate-900">Delete your SocialHub account</h1>
+          <div className="sh-card p-5 sm:p-8">
+            <h1 className="font-heading text-xl sm:text-2xl font-bold text-slate-900">Delete your SocialHub account</h1>
             <p className="mt-2 text-slate-600">This works for accounts created in the SocialHub app or on the website. It permanently deletes:</p>
             <ul className="mt-3 space-y-1 text-sm text-slate-700 list-disc pl-5">
               {DELETED.map((d) => <li key={d}>{d}</li>)}
@@ -87,7 +87,7 @@ export default function DeleteAccount() {
                 <Input id="del-confirm" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} className="h-11 rounded-xl" />
               </div>
               {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
-              <Button type="submit" disabled={loading} className="w-full h-11 rounded-full bg-red-600 hover:bg-red-700 text-white font-semibold">
+              <Button type="submit" disabled={loading} className="sh-no-grad w-full h-11 bg-red-600 hover:bg-red-700 text-white font-semibold shadow-sm">
                 {loading ? 'Deleting…' : <span className="flex items-center gap-2"><Trash2 className="w-4 h-4" /> Delete my account permanently</span>}
               </Button>
             </form>

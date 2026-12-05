@@ -39,21 +39,21 @@ const KIND_COLOR = Object.fromEntries(KINDS.map(([k, , c]) => [k, c]));
 const PERIODS = [['1', 'Today'], ['7', '7 days'], ['28', '28 days (same as Google)'], ['30', '30 days'], ['90', '90 days'], ['custom', 'Custom']];
 
 const Card = ({ label, value, hint, tone }) => (
-  <div className={cn('rounded-2xl border bg-white p-5', tone === 'warn' ? 'border-amber-200' : 'border-slate-200')}>
+  <div className={cn('sh-card p-4 sm:p-5 min-w-0', tone === 'warn' && '!border-amber-200')}>
     <p className="text-sm font-medium text-slate-500">{label}</p>
-    <p className="mt-1 font-heading text-2xl font-bold text-slate-900">{value}</p>
+    <p className="mt-1 font-heading text-xl sm:text-2xl font-bold text-slate-900 break-words">{value}</p>
     {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
   </div>
 );
 
 const Section = ({ title, hint, right, children }) => (
-  <section className="rounded-2xl border border-slate-200 bg-white p-5">
+  <section className="sh-card p-4 sm:p-5 min-w-0">
     <div className="mb-4 flex flex-wrap items-start gap-3">
       <div>
         <h3 className="font-heading text-lg font-bold text-slate-900">{title}</h3>
         {hint && <p className="text-xs text-slate-500">{hint}</p>}
       </div>
-      {right && <div className="ml-auto">{right}</div>}
+      {right && <div className="sm:ml-auto max-w-full">{right}</div>}
     </div>
     {children}
   </section>
@@ -106,7 +106,7 @@ const DailyChart = ({ days }) => (
     <div className="mb-3 flex flex-wrap gap-4">
       {KINDS.map(([k, l, c]) => <span key={k} className="flex items-center gap-1.5 text-xs text-slate-600"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: c }} />{l}</span>)}
     </div>
-    <div className="h-64">
+    <div className="h-56 sm:h-64 min-w-0">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={days} margin={{ top: 4, right: 8, bottom: 0, left: 0 }} barCategoryGap={2}>
           <CartesianGrid vertical={false} stroke="#f1f5f9" />
@@ -122,8 +122,8 @@ const DailyChart = ({ days }) => (
     </div>
     <details className="mt-3">
       <summary className="cursor-pointer text-xs font-medium text-indigo-600">Show as table</summary>
-      <div className="mt-2 max-h-72 overflow-auto">
-        <table className="w-full text-sm">
+      <div className="mt-2 max-h-72 overflow-auto sh-table-scroll">
+        <table className="w-full text-sm min-w-[36rem]">
           <thead className="sticky top-0 bg-white text-left"><tr><Th>Day</Th>{KINDS.map(([k, l]) => <Th key={k} right>{l}</Th>)}<Th right>Calls</Th><Th right>Total</Th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {[...days].reverse().map((d) => (
@@ -143,24 +143,24 @@ const PostModal = ({ postId, onClose }) => {
     adminAPI.aiCostPost(postId).then((r) => setData(r.data)).catch((e) => { toast.error(errorText(e, 'Could not load this post')); onClose(); });
   }, [postId, onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-5xl overflow-auto rounded-2xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/45 backdrop-blur-sm sm:p-4" onClick={onClose} role="dialog" aria-modal="true" aria-label="AI cost of this post">
+      <div className="max-h-[92dvh] w-full max-w-5xl overflow-auto rounded-t-2xl sm:rounded-2xl bg-white p-4 sm:p-6 shadow-pop pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-start gap-3">
           <div className="min-w-0">
             <h3 className="font-heading text-lg font-bold text-slate-900">AI cost of this post</h3>
             <p className="truncate text-sm text-slate-500">{data?.post ? (data.post.youtubeTitle || data.post.content || '').slice(0, 140) : postId}</p>
           </div>
-          <button type="button" onClick={onClose} className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+          <button type="button" onClick={onClose} aria-label="Close" className="ml-auto shrink-0 w-10 h-10 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button>
         </div>
         {!data ? <Loader2 className="h-6 w-6 animate-spin text-indigo-500" /> : (
           <>
-            <div className="mb-4 grid gap-3 sm:grid-cols-4">
+            <div className="mb-4 grid gap-3 grid-cols-2 lg:grid-cols-4">
               <Card label="Total" value={inr(data.totals.costInr)} hint={`${usd(data.totals.costUsd)} · incl. GST ${inr(data.totals.costInrWithGst)}`} />
               <Card label="AI calls" value={data.totals.calls} />
               <Card label="Tokens" value={num(data.totals.tokens)} />
               <Card label="Post" value={data.post?.status || 'deleted'} hint={(data.post?.platforms || []).join(', ')} />
             </div>
-            <div className="overflow-x-auto">
+            <div className="sh-table-scroll">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-left"><tr><Th>Time</Th><Th>Feature</Th><Th>Model</Th><TokenHeads /><Th right>Video s</Th><Th right>Cost</Th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
@@ -218,16 +218,16 @@ const CallLog = ({ params, models, features, userFilter, clearUser, openPost }) 
   };
 
   const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
-  const select = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
+  const select = 'min-w-0 h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15';
   const pages = data ? Math.max(1, Math.ceil(data.total / 50)) : 1;
 
   return (
     <Section title="Every AI call" hint="One row per call to Google. Click a row to see how its cost is made up."
       right={<button type="button" onClick={exportCsv} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><Download className="h-4 w-4" />Export CSV</button>}>
-      <div className="mb-3 flex flex-wrap gap-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input value={filters.q} onChange={set('q')} placeholder="Email, prompt, post id…" className={cn(select, 'w-56 pl-9')} />
+      <div className="mb-3 grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+        <div className="relative col-span-2 sm:col-span-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <input value={filters.q} onChange={set('q')} placeholder="Email, prompt, post id…" className={cn(select, 'w-full sm:w-56 pl-9')} />
         </div>
         <select value={filters.kind} onChange={set('kind')} className={select}><option value="">All kinds</option>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
         <select value={filters.feature} onChange={set('feature')} className={select}><option value="">All features</option>{features.map((f) => <option key={f}>{f}</option>)}</select>
@@ -242,7 +242,7 @@ const CallLog = ({ params, models, features, userFilter, clearUser, openPost }) 
 
       {!data ? <Loader2 className="h-6 w-6 animate-spin text-indigo-500" /> : (
         <>
-          <div className="overflow-x-auto">
+          <div className="sh-table-scroll">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-left"><tr><Th>Time</Th><Th>User</Th><Th>Feature</Th><Th>Model</Th><TokenHeads /><Th right>Cost</Th><Th>Post</Th></tr></thead>
               <tbody className="divide-y divide-slate-100">
@@ -290,9 +290,9 @@ const CallLog = ({ params, models, features, userFilter, clearUser, openPost }) 
           </div>
           <div className="mt-3 flex items-center gap-3 text-sm text-slate-500">
             <span>{num(data.total)} calls</span>
-            <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="ml-auto rounded-lg border px-3 py-1 disabled:opacity-40">Previous</button>
+            <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="ml-auto rounded-lg border border-slate-200 bg-white px-3 h-9 disabled:opacity-40">Previous</button>
             <span>Page {page} of {pages}</span>
-            <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} className="rounded-lg border px-3 py-1 disabled:opacity-40">Next</button>
+            <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} className="rounded-lg border border-slate-200 bg-white px-3 h-9 disabled:opacity-40">Next</button>
           </div>
         </>
       )}
@@ -352,7 +352,7 @@ const PricingEditor = ({ params, onSaved }) => {
   const field = 'w-24 rounded-lg border border-slate-200 px-2 py-1 text-right text-sm tabular-nums';
   return (
     <Section title="Prices" hint="USD per 1 million tokens (Google's paid tier). Thinking tokens are billed at the text-out price. Check against ai.google.dev/pricing when Google changes prices."
-      right={<div className="flex gap-2">
+      right={<div className="flex flex-wrap gap-2">
         <button type="button" onClick={recalc} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><RefreshCw className="h-4 w-4" />Re-price this period</button>
         <button type="button" onClick={save} disabled={saving} className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}Save prices</button>
       </div>}>
@@ -371,7 +371,7 @@ const PricingEditor = ({ params, onSaved }) => {
           <label key={res} className="flex items-center gap-2">Video tokens/s {res} <input type="number" value={v} onChange={(e) => setP({ ...p, videoTokensPerSecond: { ...p.videoTokensPerSecond, [res]: e.target.value } })} className={field} /></label>
         ))}
       </div>
-      <div className="overflow-x-auto">
+      <div className="sh-table-scroll">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-left"><tr><Th>Model id</Th><Th>Name</Th>{PRICE_FIELDS.map(([k, l]) => <Th key={k} right>{l}</Th>)}<Th /></tr></thead>
           <tbody className="divide-y divide-slate-100">
@@ -389,8 +389,8 @@ const PricingEditor = ({ params, onSaved }) => {
         </table>
       </div>
       <div className="mt-3 flex gap-2">
-        <input value={newId} onChange={(e) => setNewId(e.target.value)} placeholder="new model id, e.g. gemini-3.8-flash" className="w-72 rounded-xl border border-slate-200 px-3 py-2 text-sm" />
-        <button type="button" onClick={() => addModel(newId)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><Plus className="h-4 w-4" />Add model</button>
+        <input value={newId} onChange={(e) => setNewId(e.target.value)} placeholder="new model id, e.g. gemini-3.8-flash" className="flex-1 min-w-0 sm:flex-none sm:w-72 h-10 rounded-xl border border-slate-200 px-3 text-sm" />
+        <button type="button" onClick={() => addModel(newId)} className="shrink-0 inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 h-10 text-sm font-medium text-slate-700 hover:bg-slate-50"><Plus className="h-4 w-4" />Add model</button>
       </div>
     </Section>
   );
@@ -425,12 +425,12 @@ const AiCostsTab = () => {
       <div className="flex flex-wrap items-center gap-2">
         {PERIODS.map(([id, label]) => (
           <button key={id} type="button" onClick={() => setPeriod(id)}
-            className={cn('rounded-full px-3 py-1.5 text-sm font-medium', period === id ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50')}>
+            className={cn('rounded-full px-3.5 h-9 inline-flex items-center text-sm font-medium', period === id ? 'bg-indigo-600 text-white' : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50')}>
             {label}
           </button>
         ))}
         {period === 'custom' && (
-          <span className="flex items-center gap-2 text-sm text-slate-600">
+          <span className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
             <input type="date" value={custom.from} onChange={(e) => setCustom({ ...custom, from: e.target.value })} className="rounded-lg border border-slate-200 px-2 py-1" />
             to
             <input type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} className="rounded-lg border border-slate-200 px-2 py-1" />
@@ -440,7 +440,7 @@ const AiCostsTab = () => {
 
       {!data ? <Loader2 className="h-6 w-6 animate-spin text-indigo-500" /> : data.error ? null : (
         <>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 sm:gap-4 grid-cols-1 min-[480px]:grid-cols-2 xl:grid-cols-4">
             <Card label="Google AI cost" value={inr(t.costInr)} hint={`${usd(t.costUsd)} · incl. ${data.pricing.gstPercent}% GST ${inr(t.costInrWithGst)}`} />
             <Card label="AI calls" value={num(t.calls)} hint={`${num(t.errors)} failed (not billed) · avg ${inr(t.avgInrPerCall)} per call`} />
             <Card label="Tokens" value={num(t.totalTokens)} hint={`in ${num(t.inputTokens)} · thinking ${num(t.thoughtTokens)} · out ${num((t.outputTextTokens || 0) + (t.outputImageTokens || 0) + (t.outputVideoTokens || 0))}`} />
@@ -484,7 +484,7 @@ const AiCostsTab = () => {
           </Section>
 
           <Section title="By model" hint="Every token type Google bills, per model.">
-            <div className="overflow-x-auto">
+            <div className="sh-table-scroll">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-left"><tr><Th>Model</Th><Th right>Calls</Th><TokenHeads /><Th right>Video s</Th><Th right>USD</Th><Th right>₹</Th><Th right>Avg / call</Th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
@@ -506,35 +506,39 @@ const AiCostsTab = () => {
 
           <div className="grid gap-6 xl:grid-cols-2">
             <Section title="By feature">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-left"><tr><Th>Feature</Th><Th right>Calls</Th><Th right>Avg / call</Th><Th right>Avg time</Th><Th right>Total</Th></tr></thead>
-                <tbody className="divide-y divide-slate-100">
-                  {data.byFeature.map((f) => (
-                    <tr key={`${f._id.feature}-${f._id.kind}`}>
-                      <Td><p className="text-slate-800">{f._id.feature}</p><KindPill kind={f._id.kind} /></Td>
-                      <Td right>{num(f.calls)}</Td><Td right>{inr(f.avgInrPerCall)}</Td><Td right muted>{f.avgSeconds}s</Td><Td right strong>{inr(f.costInr)}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="sh-table-scroll">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-left"><tr><Th>Feature</Th><Th right>Calls</Th><Th right>Avg / call</Th><Th right>Avg time</Th><Th right>Total</Th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.byFeature.map((f) => (
+                      <tr key={`${f._id.feature}-${f._id.kind}`}>
+                        <Td><p className="text-slate-800">{f._id.feature}</p><KindPill kind={f._id.kind} /></Td>
+                        <Td right>{num(f.calls)}</Td><Td right>{inr(f.avgInrPerCall)}</Td><Td right muted>{f.avgSeconds}s</Td><Td right strong>{inr(f.costInr)}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </Section>
             <Section title="What one action costs" hint="Average of successful calls in this period.">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-left"><tr><Th>Action</Th><Th right>Times</Th><Th right>Avg cost</Th><Th right>Per video second</Th></tr></thead>
-                <tbody className="divide-y divide-slate-100">
-                  {data.unitCosts.map((u) => (
-                    <tr key={u.feature}>
-                      <Td>{u.feature}</Td><Td right>{num(u.calls)}</Td><Td right strong>{inr(u.avgInr)}</Td>
-                      <Td right muted>{u.perVideoSecondInr ? `${inr(u.perVideoSecondInr)} (avg ${u.avgVideoSeconds}s)` : '—'}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="sh-table-scroll">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-left"><tr><Th>Action</Th><Th right>Times</Th><Th right>Avg cost</Th><Th right>Per video second</Th></tr></thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.unitCosts.map((u) => (
+                      <tr key={u.feature}>
+                        <Td>{u.feature}</Td><Td right>{num(u.calls)}</Td><Td right strong>{inr(u.avgInr)}</Td>
+                        <Td right muted>{u.perVideoSecondInr ? `${inr(u.perVideoSecondInr)} (avg ${u.avgVideoSeconds}s)` : '—'}</Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </Section>
           </div>
 
           <Section title="By post" hint="AI calls linked to a saved post: text from its composer, its AI images / videos / thumbnail, and AI Agent chats that created it. Click a post for every call.">
-            <div className="max-h-[28rem] overflow-auto">
+            <div className="sh-table-scroll max-h-[28rem] overflow-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-slate-50 text-left"><tr><Th>Post</Th><Th>User</Th><Th>AI used</Th><Th right>Calls</Th><Th right>Tokens</Th><Th right>Cost</Th></tr></thead>
                 <tbody className="divide-y divide-slate-100">
@@ -553,7 +557,7 @@ const AiCostsTab = () => {
           </Section>
 
           <Section title="By user" hint="Click a user to filter the call log below.">
-            <div className="max-h-[28rem] overflow-auto">
+            <div className="sh-table-scroll max-h-[28rem] overflow-auto">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-slate-50 text-left"><tr><Th>User</Th><Th right>Calls</Th><Th right>Posts</Th><Th right>Images</Th><Th right>Video s</Th><Th right>Tokens</Th><Th right>Cost</Th><Th right>Incl. GST</Th></tr></thead>
                 <tbody className="divide-y divide-slate-100">

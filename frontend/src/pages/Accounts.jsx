@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Link2, Plus } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
+import { PageHeader } from '../components/layout/PageHeader';
 import { PlatformCard } from '../components/accounts/PlatformCard';
 import { PageLoader } from '../components/common/Loader';
 import { useAccounts } from '../context/AccountsContext';
@@ -76,32 +77,19 @@ export default function Accounts() {
 
   return (
     <PageWrapper>
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-8"
-      >
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-500 flex items-center justify-center">
-              <Link2 className="w-7 h-7 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-heading font-bold text-slate-900">
-                Connected Accounts
-              </h1>
-              <p className="text-slate-600">
-                Manage your social media connections
-              </p>
-            </div>
-          </div>
-          <div className="px-4 py-2 rounded-full bg-indigo-50 border border-indigo-100">
-            <span className="text-sm font-medium text-indigo-600">
+      <PageHeader
+        icon={Link2}
+        title="Connected Accounts"
+        subtitle="Manage your social media connections"
+        actions={
+          <div className="inline-flex items-center gap-2 h-9 px-3.5 rounded-full bg-white border border-slate-200 shadow-sm">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_0_3px_rgb(16_185_129/0.15)]" />
+            <span className="text-sm font-semibold text-slate-700 tabular-nums">
               {connectedCount} connected
             </span>
           </div>
-        </div>
-      </motion.div>
+        }
+      />
 
       {/* 🌟 INTELLIGENT MULTI-ACCOUNT PROFILE GRID MATRIX */}
       <motion.div
@@ -109,7 +97,7 @@ export default function Accounts() {
         animate={{ opacity: 1 }}
         transition={{ delay: 0.1 }}
         data-testid="platforms-grid"
-        className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4 gap-4"
+        className="grid grid-cols-1 min-[480px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4"
       >
         {platforms.map((platform, index) => {
           
@@ -170,18 +158,18 @@ export default function Accounts() {
                   <motion.div
                     initial={{ opacity: 0, scale: 0.95 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    className="flex flex-col items-center justify-center border-2 border-dashed border-slate-200 rounded-3xl p-5 bg-slate-50/40 hover:bg-slate-50 hover:border-indigo-300 transition-all duration-200 min-h-[240px]"
+                    className="flex flex-col items-center justify-center border-2 border-dashed border-indigo-200/70 rounded-[1.125rem] p-5 bg-white/50 hover:border-indigo-300 hover:[background:var(--grad-soft)] transition-all duration-200 min-h-[240px]"
                   >
                     <button
                       type="button"
                       onClick={() => handleTriggerOAuthFlow(platform.platform)}
                       className="group flex flex-col items-center justify-center text-center w-full h-full"
                     >
-                      <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100 group-hover:scale-105 transition-transform duration-200 mb-2">
-                        <Plus className="w-5 h-5 text-indigo-500" />
+                      <div className="w-11 h-11 inline-flex items-center justify-center rounded-xl sh-grad-brand shadow-button group-hover:scale-105 transition-transform duration-200 mb-3">
+                        <Plus className="w-5 h-5 text-white" />
                       </div>
-                      <h4 className="font-heading font-bold text-slate-800 text-sm">Add Another</h4>
-                      <p className="text-xs text-slate-400 mt-1 max-w-[140px]">Link an extra {platform.name} channel context</p>
+                      <h4 className="font-heading font-semibold text-slate-900 text-sm">Add Another</h4>
+                      <p className="text-xs text-slate-500 mt-1 max-w-[150px]">Link an extra {platform.name} channel context</p>
                     </button>
                   </motion.div>
                 )}

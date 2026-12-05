@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Link2, FileText, FileCheck, FilePen, Pencil, TrendingUp, Plus } from 'lucide-react';
+import { Link2, FileText, FileCheck, FilePen, Pencil, TrendingUp, Plus, ArrowRight, Sparkles } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { Badge } from '../components/common/Badge';
 import { PlatformIcon } from '../components/accounts/PlatformIcon';
@@ -11,28 +11,53 @@ import { useAccounts } from '../context/AccountsContext';
 import { usePosts } from '../hooks/usePosts';
 import { format } from 'date-fns';
 import { TrendingDashboard } from '../components/dashboard/TrendingDashboard';
+import { AIAssistantSection, AIAssistantLauncher } from '../components/dashboard/AIAssistant';
+import { inboxAPI } from '../services/api';
 
-const StatCard = ({ icon: Icon, label, value, color, delay }) => (
+// Animated number (eases from the previous value to the new one)
+const useCountUp = (value, duration = 700) => {
+  const [display, setDisplay] = useState(value);
+  const from = useRef(0);
+  useEffect(() => {
+    const target = Number(value) || 0;
+    const start = from.current;
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || start === target) { setDisplay(target); from.current = target; return undefined; }
+    let raf; const t0 = performance.now();
+    const tick = (now) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setDisplay(Math.round(start + (target - start) * eased));
+      if (p < 1) raf = requestAnimationFrame(tick); else from.current = target;
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, duration]);
+  return display;
+};
+
+const StatCard = ({ icon: Icon, label, value, color, delay }) => {
+  const shown = useCountUp(value);
+  return (
   <motion.div
-    initial={{ opacity: 0, y: 20 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ delay }}
-    className="bg-white rounded-3xl border border-slate-100 p-6 shadow-card hover:shadow-card-hover hover:border-indigo-100 transition-all group"
+    initial={{ opacity: 0, y: 16, scale: 0.98 }}
+    animate={{ opacity: 1, y: 0, scale: 1 }}
+    whileHover={{ y: -3 }}
+    transition={{ delay, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+    className="sh-card sh-card--hover overflow-hidden p-4 sm:p-5 group"
   >
-    <div className="flex items-start justify-between">
-      <div>
-        <p className="text-sm font-medium text-slate-500 mb-1">{label}</p>
-        <p className="text-3xl font-heading font-bold text-slate-900">{value}</p>
-      </div>
-      <div
-        className="w-12 h-12 rounded-2xl flex items-center justify-center transition-transform group-hover:scale-110"
-        style={{ backgroundColor: `${color}15` }}
-      >
-        <Icon className="w-6 h-6" style={{ color }} />
-      </div>
+    <span className="sh-orb" style={{ background: `radial-gradient(closest-side, ${color}66, transparent)` }} />
+    <div
+      className="relative w-11 h-11 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-3"
+      style={{ background: `linear-gradient(135deg, ${color}26, ${color}0d)`, boxShadow: `inset 0 0 0 1px ${color}33` }}
+    >
+      <Icon className="w-5 h-5" style={{ color }} />
     </div>
+    <p className="relative mt-4 text-[1.75rem] sm:text-[2rem] leading-none font-heading font-bold text-slate-900 tabular-nums">{shown}</p>
+    <p className="relative mt-1.5 text-[0.8125rem] leading-snug font-medium text-slate-500 line-clamp-2">{label}</p>
   </motion.div>
-);
+  );
+};
 
 export default function Dashboard() {
   const { user } = useAuth();
@@ -61,151 +86,157 @@ export default function Dashboard() {
 
   const recentPosts = posts.slice(0, 5);
 
+  // 🆕 AI assistant
+  const [aiOpen, setAiOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    inboxAPI.getUnreadCount().then((res) => setUnread(res.data?.total || 0)).catch(() => {});
+  }, []);
+  const firstName = user?.name?.split(' ')[0];
+
   return (
     <PageWrapper>
       {/* Welcome Header with Create Post Button */}
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        className="mb-10 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
+        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+        className="sh-card relative overflow-hidden mb-6 sm:mb-8 px-5 py-6 sm:px-8 sm:py-8 !border-indigo-100 [background:var(--grad-soft)]"
       >
-        <div>
-          <h1 className="text-3xl md:text-4xl font-heading font-bold text-slate-900 mb-2">
-            Welcome back, {user?.name?.split(' ')[0]}
-          </h1>
-          <p className="text-lg text-slate-600">
-            Here's what's happening with your social accounts today.
-          </p>
-        </div>
-        
-        {/* New Create Post Button */}
-        <div className="shrink-0 pt-1">
-          <Button
-            data-testid="dashboard-new-post-btn"
-            className="rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white px-6 shadow-button w-full sm:w-auto"
-            onClick={() => navigate('/posts/new')}
+        <span className="pointer-events-none absolute -right-10 -top-16 w-64 h-64 rounded-full [background:radial-gradient(closest-side,rgb(192 132 252/0.40),transparent)] sh-float" />
+        <span className="pointer-events-none absolute right-48 -bottom-24 w-56 h-56 rounded-full [background:radial-gradient(closest-side,rgb(244 114 182/0.32),transparent)] sh-float [animation-delay:-6s]" />
+        <span className="pointer-events-none absolute left-1/3 -top-20 w-48 h-48 rounded-full [background:radial-gradient(closest-side,rgb(145 138 248/0.24),transparent)]" />
+        <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="min-w-0">
+            <p className="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full bg-white/80 border border-indigo-100 text-[11px] font-semibold text-indigo-700 mb-3">
+              <span className="w-1.5 h-1.5 rounded-full bg-gradient-to-r from-indigo-500 to-pink-500" />
+              {format(new Date(), 'EEEE, MMMM d')}
+            </p>
+            <h1 className="text-[1.625rem] sm:text-[2.125rem] leading-tight font-heading font-bold text-slate-900">
+              Welcome back, <span className="sh-text-grad">{user?.name?.split(' ')[0]}</span>
+            </h1>
+            <p className="mt-1.5 text-sm sm:text-base text-slate-600">
+              Here's what's happening with your social accounts today.
+            </p>
+          </div>
+
+          {/* New Create Post Button + 🆕 Ask AI */}
+          <motion.div
+            initial={{ opacity: 0, x: 12 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ delay: 0.2, duration: 0.4 }}
+            className="shrink-0 grid grid-cols-2 sm:flex items-center gap-2.5"
           >
-            <Plus className="w-5 h-5 mr-2" />
-            New Post
-          </Button>
+            <Button
+              type="button"
+              variant="outline"
+              data-testid="dashboard-ask-ai-btn"
+              className="h-11 px-5 bg-white/90 border-indigo-200 text-indigo-700 hover:bg-white hover:text-indigo-800 hover:border-indigo-300"
+              onClick={() => setAiOpen(true)}
+            >
+              <Sparkles className="w-4 h-4" />
+              Ask AI
+            </Button>
+            <Button
+              data-testid="dashboard-new-post-btn"
+              className="h-11 px-6"
+              onClick={() => navigate('/posts/new')}
+            >
+              <Plus className="w-4 h-4" />
+              New Post
+            </Button>
+          </motion.div>
         </div>
       </motion.div>
 
       {/* Stats Grid */}
-      <div data-testid="dashboard-stats" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
-        <StatCard
-          icon={Link2}
-          label="Connected Accounts"
-          value={connectedCount}
-          color="#6366F1"
-          delay={0.1}
-        />
-        <StatCard
-          icon={FileText}
-          label="Total Posts"
-          value={stats.total}
-          color="#8B5CF6"
-          delay={0.15}
-        />
-        <StatCard
-          icon={FileCheck}
-          label="Published"
-          value={stats.published}
-          color="#3B82F6"
-          delay={0.2}
-        />
-        <StatCard
-          icon={FilePen}
-          label="Drafts"
-          value={stats.drafts}
-          color="#F59E0B"
-          delay={0.25}
-        />
+      <div data-testid="dashboard-stats" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6 sm:mb-8">
+        <StatCard icon={Link2} label="Connected Accounts" value={connectedCount} color="#6366F1" delay={0.05} />
+        <StatCard icon={FileText} label="Total Posts" value={stats.total} color="#A855F7" delay={0.1} />
+        <StatCard icon={FileCheck} label="Published" value={stats.published} color="#10B981" delay={0.15} />
+        <StatCard icon={FilePen} label="Drafts" value={stats.drafts} color="#EC4899" delay={0.2} />
       </div>
+
+      {/* 🆕 AI assistant: ask anything, quick actions, smart suggestions, trending */}
+      <AIAssistantSection userName={firstName} posts={posts} connectedCount={connectedCount} unread={unread} />
 
       {/* 🆕 Trending topics + AI post ideas */}
       <TrendingDashboard />
 
       {/* Recent Posts */}
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3 }}
-        className="bg-white rounded-3xl border border-slate-100 shadow-card overflow-hidden"
+        transition={{ delay: 0.4, duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+        className="sh-card overflow-hidden"
       >
-        <div className="flex items-center justify-between p-4 sm:p-6 border-b border-slate-100 gap-2 sm:gap-4">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            {/* Icon Container */}
-            <div className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-xl sm:rounded-2xl bg-indigo-50 flex items-center justify-center">
-              <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600" />
+        <div className="sh-card-header">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="sh-page-icon !w-10 !h-10 !rounded-xl">
+              <TrendingUp className="!w-[18px] !h-[18px]" />
             </div>
-            
-            {/* Text Container */}
             <div className="min-w-0">
-              <h2 className="font-heading font-bold text-slate-900 text-base sm:text-lg truncate">
-                Recent Posts
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-500 truncate">
-                Your latest content
-              </p>
+              <h2 className="sh-card-title truncate">Recent Posts</h2>
+              <p className="sh-card-subtitle truncate">Your latest content</p>
             </div>
           </div>
 
-          {/* Action Button */}
           <Button
             variant="ghost"
             size="sm"
-            className="shrink-0 rounded-full text-indigo-600 hover:bg-indigo-50 text-xs sm:text-sm px-3 sm:px-4"
+            className="shrink-0 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
             onClick={() => navigate('/posts')}
           >
             View All
+            <ArrowRight className="w-3.5 h-3.5" />
           </Button>
         </div>
 
         {loading ? (
-          <div className="p-10 flex items-center justify-center">
-            <div className="w-8 h-8 border-3 border-slate-200 border-t-indigo-600 rounded-full animate-spin" />
+          <div className="p-12 flex items-center justify-center">
+            <div className="w-8 h-8 border-[3px] border-slate-200 border-t-indigo-600 rounded-full animate-spin" />
           </div>
         ) : recentPosts.length === 0 ? (
-          <div className="p-10 text-center">
-            <div className="w-16 h-16 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-4">
-              <FileText className="w-8 h-8 text-slate-400" />
+          <div className="sh-empty">
+            <div className="sh-empty__icon">
+              <FileText />
             </div>
-            <p className="text-slate-600 mb-4">No posts yet. Create your first post!</p>
-            <Button
-              className="rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 text-white"
-              onClick={() => navigate('/posts/new')}
-            >
+            <p className="sh-empty__desc">No posts yet. Create your first post!</p>
+            <Button onClick={() => navigate('/posts/new')}>
               Create Post
             </Button>
           </div>
         ) : (
           <div className="divide-y divide-slate-100">
-            {recentPosts.map((post) => (
-              <div
+            {recentPosts.map((post, i) => (
+              <motion.div
                 key={post.id}
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.45 + i * 0.05, duration: 0.3 }}
                 data-testid={`recent-post-${post.id}`}
-                className="p-3 sm:p-4 hover:bg-slate-50 transition-colors"
+                className="group px-4 py-3.5 sm:px-6 sm:py-4 hover:bg-indigo-50/40 transition-colors"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-                  
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-6">
+
                   {/* Main Content Area */}
                   <div className="flex-1 min-w-0 w-full">
-                    <p className="text-sm sm:text-base text-slate-900 font-medium truncate">
+                    <p className="text-sm sm:text-[0.9375rem] text-slate-900 font-medium truncate">
                       {post.content.length > 60 ? `${post.content.substring(0, 60)}...` : post.content}
                     </p>
-                    <div className="flex items-center gap-3 mt-1.5 sm:mt-1">
-                      <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-3 mt-1.5">
+                      <div className="flex items-center gap-1.5">
                         {post.accounts?.slice(0, 3).map((acc) => (
                           <PlatformIcon key={acc.id} platform={acc.platform} size="sm" />
                         ))}
                         {post.platforms?.length > 3 && (
-                          <span className="text-[10px] sm:text-xs text-slate-500 ml-1">
+                          <span className="text-xs font-medium text-slate-500 ml-0.5">
                             +{post.platforms.length - 3}
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] sm:text-xs text-slate-400">
+                      <span className="w-1 h-1 rounded-full bg-slate-300" />
+                      <span className="text-xs text-slate-500">
                         {format(new Date(post.createdAt), 'MMM d, yyyy')}
                       </span>
                     </div>
@@ -218,20 +249,33 @@ export default function Dashboard() {
                     </Badge>
                     <Button
                       variant="ghost"
-                      size="sm"
-                      className="rounded-xl h-8 w-8 sm:h-9 sm:w-9 p-0 flex items-center justify-center shrink-0"
+                      size="icon"
+                      className="h-8 w-8 rounded-lg shrink-0 group-hover:bg-white group-hover:shadow-sm"
                       onClick={() => navigate(`/posts/${post.id}/edit`)}
                     >
-                      <Pencil className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      <Pencil className="w-3.5 h-3.5" />
                     </Button>
                   </div>
-                  
+
                 </div>
-              </div>
+              </motion.div>
             ))}
           </div>
         )}
       </motion.div>
+
+      {/* Room so the floating AI button never covers the last row */}
+      <div className="h-20 sm:h-10" aria-hidden="true" />
+
+      {/* 🆕 Floating AI button + assistant panel */}
+      <AIAssistantLauncher
+        open={aiOpen}
+        onOpenChange={setAiOpen}
+        userName={firstName}
+        posts={posts}
+        connectedCount={connectedCount}
+        unread={unread}
+      />
     </PageWrapper>
   );
 }

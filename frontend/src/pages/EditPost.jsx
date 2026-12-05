@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ArrowLeft, Edit3, RefreshCw, AlertTriangle, Camera, ExternalLink, Youtube } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
+import { PageHeader } from '../components/layout/PageHeader';
 import { PostForm } from '../components/posts/PostForm';
 import { PageLoader } from '../components/common/Loader';
 import { Button } from '../components/ui/button';
@@ -107,7 +108,7 @@ export default function EditPost() {
   if (notFound) {
     return (
       <PageWrapper>
-        <div className="bg-white rounded-3xl border border-slate-100 p-10 text-center shadow-card max-w-md mx-auto">
+        <div className="sh-card p-10 text-center max-w-md mx-auto">
           <h2 className="text-2xl font-heading font-bold text-slate-900 mb-4">
             Post not found
           </h2>
@@ -127,39 +128,20 @@ export default function EditPost() {
     <PageWrapper>
 
       {/* ── Page Header ───────────────────────────────────────────────────── */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-8"
-      >
-        <div className="flex items-center gap-4">
-          <Button
-            variant="ghost"
-            size="icon"
-            data-testid="back-btn"
-            className="rounded-xl"
-            onClick={() => navigate('/posts')}
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Button>
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-500 flex items-center justify-center">
-              <Edit3 className="w-7 h-7 text-white" />
-            </div>
-            <div>
-              <h1 className="text-3xl font-heading font-bold text-slate-900">Edit Post</h1>
-              <p className="text-slate-600">Update your post content and settings</p>
-            </div>
-          </div>
-        </div>
-      </motion.div>
+      <PageHeader
+        icon={Edit3}
+        title="Edit Post"
+        subtitle="Update your post content and settings"
+        onBack={() => navigate('/posts')}
+        backTestId="back-btn"
+      />
 
       {/* ── Banners + Form ────────────────────────────────────────────────── */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.1 }}
-        className=" space-y-4"
+        className="max-w-5xl space-y-4"
       >
 
         {/* ── Banner: synced from Facebook ──────────────────────────────── */}
@@ -238,7 +220,7 @@ export default function EditPost() {
               </p>
               <button
                 onClick={openMetaBusinessSuite}
-                className="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-pink-600 hover:bg-pink-700 text-white text-xs font-medium transition-colors"
+                className="mt-3 inline-flex items-center gap-2 h-8 px-3.5 rounded-lg bg-pink-600 hover:bg-pink-700 text-white text-xs font-semibold shadow-sm transition-colors"
               >
                 <ExternalLink className="w-3 h-3" />
                 Open Meta Business Suite
@@ -264,7 +246,7 @@ export default function EditPost() {
 
         {/* ── Form Block ────────────────────────────────────────────────── */}
         {!isInstagramOnly && (
-          <div className="bg-white rounded-3xl border border-slate-100 p-6 md:p-8 shadow-card">
+          <div>
             <PostForm
               initialPost={post}
               onSubmit={handleSubmit}
@@ -275,7 +257,7 @@ export default function EditPost() {
 
         {/* ── Instagram Redirect Fallback ────────────────────────────────── */}
         {isInstagramOnly && (
-          <div className="bg-white rounded-3xl border border-slate-100 p-8 shadow-card text-center">
+          <div className="sh-card p-8 text-center">
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-500 flex items-center justify-center mx-auto mb-4">
               <Camera className="w-8 h-8 text-white" />
             </div>
@@ -291,7 +273,7 @@ export default function EditPost() {
                 Back to Posts
               </Button>
               <Button
-                className="rounded-full bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 text-white"
+                className="sh-no-grad bg-pink-600 hover:bg-pink-700 text-white"
                 onClick={openMetaBusinessSuite}
               >
                 <ExternalLink className="w-4 h-4 mr-2" />

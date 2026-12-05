@@ -97,16 +97,16 @@ export const PostCard = ({ post, onDelete }) => {
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
-      className="bg-white rounded-3xl border border-slate-100 p-5 shadow-card hover:shadow-card-hover transition-all"
+      className="h-full flex flex-col"
     >
       <div className="flex items-start justify-between gap-4 mb-4">
         <div className="flex-1 min-w-0">
           {/* Synced badge */}
           {/* Synced badge — now handles both FB and IG */}
   {isSynced && (
-        <div className="flex items-center gap-1.5 mb-2">
-          <RefreshCw className="w-3 h-3 text-blue-400" />
-          <span className="text-xs text-blue-500 font-medium">
+        <div className="inline-flex items-center gap-1.5 mb-2 mr-1.5 h-6 px-2 rounded-md bg-sky-50 ring-1 ring-inset ring-sky-100">
+          <RefreshCw className="w-3 h-3 text-sky-600" />
+          <span className="text-[11px] text-sky-700 font-semibold">
             Synced from {post.platforms?.includes('instagram') ? 'Instagram' : 'Facebook'}
           </span>
         </div>
@@ -114,7 +114,7 @@ export const PostCard = ({ post, onDelete }) => {
 
       {/* Instagram media type badge — add after synced banner */}
       {post.platforms?.includes('instagram') && post.mediaType && (
-        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-50 text-pink-600 text-xs font-medium mb-2">
+        <div className="inline-flex items-center gap-1 h-6 px-2 mr-1.5 rounded-md bg-pink-50 ring-1 ring-inset ring-pink-100 text-pink-700 text-[11px] font-semibold mb-2">
           <PlatformIcon platform="instagram" size="sm" />
           {post.mediaType === 'CAROUSEL_ALBUM' ? 'Carousel'
             : post.mediaType === 'VIDEO'       ? 'Reel'
@@ -123,34 +123,34 @@ export const PostCard = ({ post, onDelete }) => {
       )}
       {/* Threads badge */}
       {post.platforms?.includes('threads') && (
-        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-medium mb-2">
+        <div className="inline-flex items-center gap-1 h-6 px-2 rounded-md bg-slate-100 ring-1 ring-inset ring-slate-200 text-slate-700 text-[11px] font-semibold mb-2">
           <PlatformIcon platform="threads" size="sm" />
           🧵 Thread
         </div>
       )}
-          <p className="text-slate-700 leading-relaxed">{contentPreview}</p>
+          <p className="text-[0.9375rem] text-slate-800 leading-relaxed break-words">{contentPreview}</p>
         </div>
         <PostStatusBadge status={post.status} />
       </div>
 
       {/* Scheduled Time */}
       {post.scheduledAt && post.status === 'scheduled' && (
-        <div className="flex items-center gap-2 text-sm text-blue-600 mb-3 bg-blue-50 px-3 py-2 rounded-xl">
+        <div className="flex items-center gap-2 text-[0.8125rem] font-medium text-sky-700 mb-3 bg-sky-50 ring-1 ring-inset ring-sky-100 px-3 py-2 rounded-lg">
           <Clock className="w-4 h-4" />
           Scheduled for {format(new Date(post.scheduledAt), "MMM d, yyyy 'at' h:mm a")}
         </div>
       )}
 
       {/* Platforms */}
-      <div className="flex flex-wrap gap-2 mb-4">
+      <div className="flex flex-wrap gap-1.5 mb-4">
         {post.accounts?.map((account) => (
-          <div key={account.id} className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-slate-50">
+          <div key={account.id} className="flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-white border border-slate-200">
             <PlatformIcon platform={account.platform} size="sm" />
             <span className="text-xs font-medium text-slate-600">{account.accountName}</span>
           </div>
         ))}
         {(!post.accounts || post.accounts.length === 0) && post.platforms?.map((platform) => (
-          <div key={platform} className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-slate-50">
+          <div key={platform} className="flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-white border border-slate-200">
             <PlatformIcon platform={platform} size="sm" />
             <span className="text-xs font-medium text-slate-600 capitalize">{platform}</span>
           </div>
@@ -158,21 +158,21 @@ export const PostCard = ({ post, onDelete }) => {
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-        <span className="text-sm text-slate-500">
+      <div className="mt-auto flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+        <span className="text-xs sm:text-[0.8125rem] text-slate-500 truncate">
           {post.publishedAt
             ? `Published ${format(new Date(post.publishedAt), 'MMM d, yyyy')}`
             : `Created ${format(new Date(post.createdAt), 'MMM d, yyyy')}`}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 shrink-0">
           <Button
             data-testid={`edit-post-${post.id}`}
             variant="ghost"
             size="sm"
-            className="rounded-xl hover:bg-indigo-50 hover:text-indigo-600"
+            className="h-8 hover:bg-indigo-50 hover:text-indigo-700"
             onClick={() => navigate(`/posts/${post.id}/edit`)}
           >
-            <Pencil className="w-4 h-4 mr-1" />
+            <Pencil className="w-3.5 h-3.5" />
             Edit
           </Button>
 
@@ -182,15 +182,15 @@ export const PostCard = ({ post, onDelete }) => {
                 data-testid={`delete-post-${post.id}`}
                 variant="ghost"
                 size="sm"
-                className="rounded-xl hover:bg-red-50 hover:text-red-600"
+                className="h-8 hover:bg-red-50 hover:text-red-600"
               >
-                <Trash2 className="w-4 h-4 mr-1" />
+                <Trash2 className="w-3.5 h-3.5" />
                 Delete
               </Button>
             </AlertDialogTrigger>
-            <AlertDialogContent className="rounded-3xl">
+            <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle className="font-heading">Delete Post?</AlertDialogTitle>
+                <AlertDialogTitle>Delete Post?</AlertDialogTitle>
                 <AlertDialogDescription>
                   {isPublished
                     ? 'This post is live on social media. Choose what to delete.'
@@ -200,11 +200,11 @@ export const PostCard = ({ post, onDelete }) => {
 
               {/* Extra option for published posts */}
               {isPublished && (
-                <div className="space-y-2 px-1 pb-1">
-                  <label className={`flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all ${
+                <div className="space-y-2">
+                  <label className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
                     deleteFromPlatform
-                      ? 'border-red-200 bg-red-50'
-                      : 'border-slate-200 bg-white'
+                      ? 'border-red-300 bg-red-50/70 ring-4 ring-red-500/10'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}>
                     <input
                       type="radio"
@@ -214,17 +214,16 @@ export const PostCard = ({ post, onDelete }) => {
                       className="mt-0.5 accent-red-500"
                     />
                     <div>
-                      <p className="text-sm font-medium text-slate-800">Delete everywhere</p>
-                     // In "Remove from app only" description:
-    <p className="text-xs text-slate-500 mt-0.5">
-      Keep the post live on {post.platforms?.join(' & ')}, just stop tracking it here
-    </p>
+                      <p className="text-sm font-semibold text-slate-900">Delete everywhere</p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Remove the post from {post.platforms?.join(' & ')} and from this app
+                      </p>
                     </div>
                   </label>
-                  <label className={`flex items-start gap-3 p-3 rounded-xl border-2 cursor-pointer transition-all ${
+                  <label className={`flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-all ${
                     !deleteFromPlatform
-                      ? 'border-indigo-200 bg-indigo-50'
-                      : 'border-slate-200 bg-white'
+                      ? 'border-indigo-300 bg-indigo-50/70 ring-4 ring-indigo-500/10'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}>
                     <input
                       type="radio"
@@ -234,7 +233,7 @@ export const PostCard = ({ post, onDelete }) => {
                       className="mt-0.5 accent-indigo-500"
                     />
                     <div>
-                      <p className="text-sm font-medium text-slate-800">Remove from app only</p>
+                      <p className="text-sm font-semibold text-slate-900">Remove from app only</p>
                       <p className="text-xs text-slate-500 mt-0.5">
                         Keep the post live on Facebook, just stop tracking it here
                       </p>
@@ -244,14 +243,14 @@ export const PostCard = ({ post, onDelete }) => {
               )}
 
               <AlertDialogFooter>
-                <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction
                   onClick={handleDelete}
                   disabled={deleting}
-                  className={`rounded-full ${
+                  className={`sh-no-grad shadow-sm ${
                     deleteFromPlatform
-                      ? 'bg-red-500 hover:bg-red-600'
-                      : 'bg-slate-600 hover:bg-slate-700'
+                      ? 'bg-red-600 hover:bg-red-700'
+                      : 'bg-slate-800 hover:bg-slate-900'
                   }`}
                 >
                   {deleting

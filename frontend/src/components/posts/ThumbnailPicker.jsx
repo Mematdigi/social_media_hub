@@ -51,17 +51,17 @@ export const ThumbnailPicker = ({ value, onChange, onUpload, uploading, title, d
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row gap-5 items-center bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col sm:flex-row gap-4 sm:gap-5 items-center sh-card p-4 sm:p-5">
         {value ? (
-          <div className="relative w-48 h-28 rounded-xl overflow-hidden border border-slate-200 flex-shrink-0 shadow-sm">
+          <div className="relative w-full max-w-[16rem] sm:w-48 aspect-video sm:aspect-auto sm:h-28 rounded-xl overflow-hidden border border-slate-200 flex-shrink-0 shadow-sm">
             <img src={value} alt="Thumbnail preview" className="w-full h-full object-cover" />
             <button type="button" onClick={() => onChange('')}
-              className="absolute top-2 right-2 bg-slate-900/80 text-white p-1.5 rounded-lg hover:bg-red-500 transition-all active:scale-95 shadow-sm">
+              aria-label="Remove thumbnail" className="absolute top-2 right-2 bg-slate-900/80 text-white w-9 h-9 inline-flex items-center justify-center rounded-lg hover:bg-red-500 transition-all active:scale-95 shadow-sm">
               <X className="w-4 h-4" />
             </button>
           </div>
         ) : (
-          <label className="w-48 h-28 flex flex-col items-center justify-center border-2 border-dashed border-red-200 rounded-xl bg-red-50/50 hover:bg-red-50 hover:border-red-400 cursor-pointer transition-all flex-shrink-0 group">
+          <label className="w-full max-w-[16rem] sm:w-48 aspect-video sm:aspect-auto sm:h-28 flex flex-col items-center justify-center border-2 border-dashed border-red-200 rounded-xl bg-red-50/50 hover:bg-red-50 hover:border-red-400 cursor-pointer transition-all flex-shrink-0 group">
             <input type="file" accept="image/png, image/jpeg" onChange={onUpload} className="hidden" disabled={uploading} />
             {uploading ? <Loader2 className="w-6 h-6 text-red-500 animate-spin" /> : (
               <>
@@ -75,7 +75,7 @@ export const ThumbnailPicker = ({ value, onChange, onUpload, uploading, title, d
           <p className="font-bold text-slate-800 mb-1.5 text-sm">Upload a 1280×720 JPG/PNG — or let AI make one.</p>
           <p className="font-medium mb-3">AI reads your title and description and suggests thumbnail ideas.</p>
           <button type="button" onClick={suggest} disabled={loadingIdeas}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">
+            className="sh-btn-gradient inline-flex items-center gap-2 rounded-xl px-4 h-10 text-xs font-semibold disabled:opacity-60">
             {loadingIdeas ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
             {ideas ? 'Suggest again' : 'Suggest thumbnails with AI'}
           </button>
@@ -83,9 +83,9 @@ export const ThumbnailPicker = ({ value, onChange, onUpload, uploading, title, d
       </div>
 
       {ideas && (
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {ideas.map((idea) => (
-            <div key={idea.id} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4">
+            <div key={idea.id} className="flex flex-col sh-card p-4 min-w-0">
               <p className="font-heading text-base font-bold text-slate-900">“{idea.headline || 'No text'}”</p>
               <p className="mt-1 flex-1 text-xs text-slate-600">{idea.concept}</p>
               <p className="mt-2 text-[11px] text-slate-400">{[idea.style, idea.colors].filter(Boolean).join(' · ')}</p>
@@ -107,7 +107,7 @@ export const ThumbnailPicker = ({ value, onChange, onUpload, uploading, title, d
       {upgradeMsg && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <span className="flex-1">{upgradeMsg}</span>
-          <a href="/credits" className="rounded-lg bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-3 py-1.5 text-xs font-semibold text-white">Upgrade</a>
+          <a href="/credits" className="sh-btn-gradient inline-flex items-center h-8 rounded-lg px-3 text-xs font-semibold">Upgrade</a>
         </div>
       )}
     </div>

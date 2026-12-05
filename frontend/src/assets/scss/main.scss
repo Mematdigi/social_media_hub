@@ -23,6 +23,12 @@
 // ── Animations ───────────────────────────────────────────────
 @use 'animations';
 
+// ── Design system (tokens + sh-* classes) ────────────────────
+@use 'theme';
+
+// ── App shell & responsive system (after theme: overrides .sh-topbar) ──
+@use 'responsive';
+
 
 // ── Modules ──────────────────────────────────────────────────
 @use 'layout';
@@ -60,29 +66,30 @@
 @layer base {
   :root {
     // shadcn/ui CSS variables (used by Tailwind config)
-    --background:           210 40% 98%;
-    --foreground:           222.2 84% 4.9%;
+    // shadcn/ui CSS variables — mapped to design tokens (_theme.scss)
+    --background:           252 50% 98%;   // ink-50
+    --foreground:           250 34% 13%;   // ink-900
     --card:                 0 0% 100%;
-    --card-foreground:      222.2 84% 4.9%;
+    --card-foreground:      250 34% 13%;
     --popover:              0 0% 100%;
-    --popover-foreground:   222.2 84% 4.9%;
-    --primary:              239 84% 67%;
+    --popover-foreground:   250 34% 13%;
+    --primary:              246 77% 61%;   // brand-600
     --primary-foreground:   0 0% 100%;
-    --secondary:            210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted:                210 40% 96.1%;
-    --muted-foreground:     215.4 16.3% 46.9%;
-    --accent:               330 81% 60%;
-    --accent-foreground:    0 0% 100%;
-    --destructive:          0 84.2% 60.2%;
+    --secondary:            253 44% 96%;   // ink-100
+    --secondary-foreground: 250 34% 13%;
+    --muted:                253 44% 96%;
+    --muted-foreground:     251 13% 48%;   // ink-500
+    --accent:               253 44% 96%;
+    --accent-foreground:    250 34% 13%;
+    --destructive:          0 72% 51%;
     --destructive-foreground: 0 0% 100%;
-    --border:               214.3 31.8% 91.4%;
-    --input:                214.3 31.8% 91.4%;
-    --ring:                 239 84% 67%;
-    --radius:               1rem;
+    --border:               252 36% 92%;   // ink-200
+    --input:                252 30% 88%;
+    --ring:                 246 77% 61%;
+    --radius:               0.75rem;
     --success:              160 84% 39%;
     --warning:              38 92% 50%;
-    --info:                 217 91% 60%;
+    --info:                 199 89% 48%;
 
     // Sidebar dimensions
     --sidebar-width:           #{$sidebar-width};
@@ -107,7 +114,9 @@
     @apply bg-background text-foreground antialiased;
     font-family: $font-body;
     font-size: 1rem;
-    overflow-x: hidden;
+    line-height: 1.5;
+    text-rendering: optimizeLegibility;
+    overflow-x: clip; // safety net only — layouts are fixed at the source
     min-height: 100vh;
     min-height: 100dvh;
   }
@@ -129,16 +138,22 @@
   // Media defaults
   img, video, svg { max-width: 100%; height: auto; }
 
-  // WCAG tap targets
-  button, a, [role="button"] {
-    min-height: 44px;
-    min-width: 44px;
+  // WCAG tap targets — touch devices only, so compact desktop
+  // controls keep their intended sizes and alignment
+  @media (hover: none) and (pointer: coarse) {
+    button, [role="button"] {
+      min-height: 40px;
+    }
   }
 
-  // Selection
+  :focus-visible {
+    outline: 2px solid rgb(var(--brand-500) / 0.6);
+    outline-offset: 2px;
+  }
+
   ::selection {
-    background: rgba(#6366f1, 0.18);
-    color: #4f46e5;
+    background: rgb(var(--accent-purple) / 0.18);
+    color: rgb(var(--brand-800));
   }
 }
 
@@ -149,9 +164,9 @@
 // ── Scrollbar (desktop only) ─────────────────────────────────
 @include hover-device {
   ::-webkit-scrollbar       { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-track { background: $slate-100; border-radius: 4px; }
-  ::-webkit-scrollbar-thumb { background: $slate-300; border-radius: 4px; }
-  ::-webkit-scrollbar-thumb:hover { background: $slate-400; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgb(var(--ink-300)); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background: rgb(var(--ink-400)); background-clip: padding-box; }
 }
 
 @include touch-device {

@@ -30,8 +30,8 @@ export const SchedulePicker = ({ value, onChange, disabled = false }) => {
   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
     {/* Date Picker */}
     <div className="space-y-1.5 sm:space-y-2">
-      <label className="text-sm font-medium text-slate-700 flex items-center gap-2">
-        <Calendar className="w-4 h-4 text-slate-500" />
+      <label className="text-[0.8125rem] font-semibold text-slate-700 flex items-center gap-2">
+        <Calendar className="w-4 h-4 text-slate-400" />
         Date
       </label>
       <DatePicker
@@ -42,9 +42,9 @@ export const SchedulePicker = ({ value, onChange, disabled = false }) => {
         disabled={disabled}
         withPortal // <--- ADDED THIS: Opens calendar as a centered modal on mobile
         className={cn(
-          'w-full h-12 sm:h-11 px-4 rounded-xl bg-slate-50 border-2 border-transparent transition-colors',
-          'focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/10',
-          'font-medium text-base sm:text-sm text-slate-700',
+          'w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 shadow-sm transition-[border-color,box-shadow]',
+          'hover:border-slate-300 focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15',
+          'font-medium text-base sm:text-sm text-slate-800 placeholder:text-slate-400',
           disabled && 'opacity-50 cursor-not-allowed'
         )}
         placeholderText="Select date"
@@ -53,8 +53,8 @@ export const SchedulePicker = ({ value, onChange, disabled = false }) => {
 
     {/* Time Picker */}
     <div className="space-y-1.5 sm:space-y-2">
-      <label className="text-sm font-medium text-slate-700 flex items-center gap-2">
-        <Clock className="w-4 h-4 text-slate-500" />
+      <label className="text-[0.8125rem] font-semibold text-slate-700 flex items-center gap-2">
+        <Clock className="w-4 h-4 text-slate-400" />
         Time
       </label>
       <DatePicker
@@ -68,9 +68,9 @@ export const SchedulePicker = ({ value, onChange, disabled = false }) => {
         disabled={disabled}
         withPortal // <--- ADDED THIS: Opens time list as a centered modal on mobile
         className={cn(
-          'w-full h-12 sm:h-11 px-4 rounded-xl bg-slate-50 border-2 border-transparent transition-colors',
-          'focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/10',
-          'font-medium text-base sm:text-sm text-slate-700',
+          'w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 shadow-sm transition-[border-color,box-shadow]',
+          'hover:border-slate-300 focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15',
+          'font-medium text-base sm:text-sm text-slate-800 placeholder:text-slate-400',
           disabled && 'opacity-50 cursor-not-allowed'
         )}
         placeholderText="Select time"
@@ -80,8 +80,8 @@ export const SchedulePicker = ({ value, onChange, disabled = false }) => {
 
   {/* Timezone Selector (Remains the same, already mobile-optimized) */}
   <div className="space-y-1.5 sm:space-y-2">
-    <label className="text-sm font-medium text-slate-700 flex items-center gap-2">
-      <Globe className="w-4 h-4 text-slate-500" />
+    <label className="text-[0.8125rem] font-semibold text-slate-700 flex items-center gap-2">
+      <Globe className="w-4 h-4 text-slate-400" />
       Timezone
     </label>
     <select
@@ -89,14 +89,14 @@ export const SchedulePicker = ({ value, onChange, disabled = false }) => {
       onChange={(e) => setTimezone(e.target.value)}
       disabled={disabled}
       className={cn(
-        'w-full h-12 sm:h-11 px-4 rounded-xl bg-slate-50 border-2 border-transparent transition-colors cursor-pointer appearance-none',
-        'focus:bg-white focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/10',
-        'font-medium text-base sm:text-sm text-slate-700',
+        'w-full h-11 pl-3.5 pr-10 rounded-xl bg-white border border-slate-200 shadow-sm transition-[border-color,box-shadow] cursor-pointer appearance-none',
+        'hover:border-slate-300 focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15',
+        'font-medium text-base sm:text-sm text-slate-800',
         disabled && 'opacity-50 cursor-not-allowed'
       )}
       style={{
-        backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='https://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`,
-        backgroundPosition: 'right 0.5rem center',
+        backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`,
+        backgroundPosition: 'right 0.625rem center',
         backgroundRepeat: 'no-repeat',
         backgroundSize: '1.5em 1.5em'
       }}
@@ -109,13 +109,13 @@ export const SchedulePicker = ({ value, onChange, disabled = false }) => {
 
   {/* Preview (Remains the same, already mobile-optimized) */}
   {selectedDate && (
-    <div className="p-3 sm:p-4 rounded-xl bg-indigo-50 border border-indigo-100 flex items-start sm:items-center gap-3">
-      <div className="mt-0.5 sm:mt-0 p-1.5 bg-indigo-100 rounded-lg shrink-0">
+    <div className="p-3 sm:p-4 rounded-xl bg-white border border-indigo-200 ring-4 ring-indigo-500/5 flex items-start sm:items-center gap-3">
+      <div className="mt-0.5 sm:mt-0 w-8 h-8 inline-flex items-center justify-center bg-indigo-50 ring-1 ring-inset ring-indigo-100 rounded-lg shrink-0">
         <Calendar className="w-4 h-4 text-indigo-600" />
       </div>
-      <p className="text-sm font-medium text-indigo-800 leading-snug">
-        Will post on <span className="font-bold">{format(selectedDate, "EEEE, MMMM d")}</span> at <span className="font-bold">{format(selectedDate, "h:mm a")}</span>
-        <span className="block sm:inline sm:ml-1 text-indigo-600/80 text-xs sm:text-sm">({timezone})</span>
+      <p className="text-sm font-medium text-slate-700 leading-snug">
+        Will post on <span className="font-semibold text-slate-900">{format(selectedDate, "EEEE, MMMM d")}</span> at <span className="font-semibold text-slate-900">{format(selectedDate, "h:mm a")}</span>
+        <span className="block sm:inline sm:ml-1 text-slate-400 text-xs sm:text-sm">({timezone})</span>
       </p>
     </div>
   )}

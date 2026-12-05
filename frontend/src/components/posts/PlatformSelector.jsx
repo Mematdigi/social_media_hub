@@ -115,11 +115,11 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
   // ── Loading ─────────────────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="p-4 rounded-2xl bg-slate-50 animate-pulse">
+      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 animate-pulse">
         <div className="h-4 w-32 bg-slate-200 rounded mb-3" />
         <div className="space-y-2">
           {[1, 2, 3].map((i) => (
-            <div key={i} className="h-12 bg-slate-200 rounded-xl" />
+            <div key={i} className="h-14 bg-slate-200/70 rounded-xl" />
           ))}
         </div>
       </div>
@@ -129,7 +129,7 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
   // ── Empty ───────────────────────────────────────────────────────────────────
   if (accounts.length === 0) {
     return (
-      <div className="p-6 rounded-2xl bg-amber-50 border border-amber-200">
+      <div className="p-4 sm:p-5 rounded-xl bg-amber-50 border border-amber-200">
         <div className="flex items-start gap-3">
           <AlertCircle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
           <div>
@@ -139,7 +139,7 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
             </p>
             <Link
               to="/accounts"
-              className="inline-block mt-3 text-sm font-medium text-indigo-600 hover:text-indigo-700"
+              className="inline-block mt-3 text-sm font-semibold text-indigo-600 hover:text-indigo-700"
             >
               Go to Accounts →
             </Link>
@@ -157,7 +157,7 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
       <button
         type="button"
         onClick={handleSelectAll}
-        className="text-sm font-medium text-indigo-600 hover:text-indigo-700"
+        className="text-[0.8125rem] font-semibold text-indigo-600 hover:text-indigo-700"
       >
         {allSelected ? 'Deselect All' : 'Select All'}
       </button>
@@ -175,17 +175,17 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
               {/* ── Account row ── */}
               <div
                 className={cn(
-                  'flex items-center gap-3 p-3 rounded-xl transition-all',
+                  'flex items-center gap-3 px-3.5 py-3 rounded-xl border transition-all',
                   hasPages && isExpanded ? 'rounded-b-none' : '',
                   isSelected
-                    ? 'bg-indigo-50 border-2 border-indigo-200'
-                    : 'bg-slate-50 border-2 border-transparent hover:border-slate-200'
+                    ? 'bg-indigo-50/60 border-indigo-300 ring-4 ring-indigo-500/10'
+                    : 'bg-white border-slate-200 hover:border-slate-300'
                 )}
               >
                 <Checkbox
                   checked={isSelected}
                   onCheckedChange={() => handleToggleAccount(account)}
-                  className="data-[state=checked]:bg-indigo-600 flex-shrink-0"
+                  className="flex-shrink-0"
                 />
 
                 {/* Avatar */}
@@ -196,13 +196,13 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
                   <img
                     src={account.profilePicture}
                     alt={account.accountName}
-                    className="w-9 h-9 rounded-full object-cover"
+                    className="w-9 h-9 rounded-full object-cover ring-1 ring-slate-200"
                     onError={(e) => {
                       e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(account.accountName)}&size=36`;
                     }}
                   />
-                  <div className="absolute -bottom-1 -right-1">
-                    <PlatformIcon platform={account.platform} size="sm" />
+                  <div className="absolute -bottom-1 -right-1 rounded-full bg-white p-0.5 shadow-sm">
+                    <PlatformIcon platform={account.platform} size="sm" className="!w-3.5 !h-3.5" />
                   </div>
                 </div>
 
@@ -211,7 +211,7 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
                   className="flex-1 min-w-0 cursor-pointer"
                   onClick={() => handleToggleAccount(account)}
                 >
-                  <p className="font-medium text-slate-900 truncate">
+                  <p className="text-sm font-semibold text-slate-900 truncate">
                     {account.accountName}
                   </p>
                   <p className="text-xs text-slate-500 capitalize">
@@ -229,7 +229,7 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
                   <Check className="w-5 h-5 text-indigo-600 flex-shrink-0" />
                 )}
                 {isSelected && hasPages && accPageIds.length > 0 && (
-                  <span className="text-xs font-semibold bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full flex-shrink-0">
+                  <span className="text-[11px] font-semibold bg-indigo-100 text-indigo-700 h-6 inline-flex items-center px-2 rounded-full flex-shrink-0 tabular-nums">
                     {accPageIds.length}/{account.pages.length}
                   </span>
                 )}
@@ -239,7 +239,7 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
                   <button
                     type="button"
                     onClick={(e) => toggleExpand(account.id, e)}
-                    className="p-1 rounded-lg hover:bg-indigo-100 text-slate-400 hover:text-indigo-600 flex-shrink-0"
+                    className="w-8 h-8 inline-flex items-center justify-center rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 flex-shrink-0"
                     title={isExpanded ? 'Hide pages' : 'Show pages'}
                   >
                     {isExpanded
@@ -253,19 +253,19 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
               {/* ── Pages panel ── */}
               {hasPages && isExpanded && (
                 <div className={cn(
-                  'border-2 border-t-0 rounded-b-xl overflow-hidden',
-                  isSelected ? 'border-indigo-200' : 'border-slate-200'
+                  'border border-t-0 rounded-b-xl overflow-hidden bg-white',
+                  isSelected ? 'border-indigo-300' : 'border-slate-200'
                 )}>
                   {/* Header */}
-                  <div className="flex items-center justify-between px-4 py-2 bg-slate-50 border-b border-slate-200">
-                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide flex items-center gap-1.5">
+                  <div className="flex items-center justify-between px-4 h-10 bg-slate-50 border-b border-slate-200/80">
+                    <span className="sh-eyebrow !text-slate-500 flex items-center gap-1.5">
                       <FileText className="w-3.5 h-3.5" />
                       Select pages to post to
                     </span>
                     <button
                       type="button"
                       onClick={() => handleSelectAllPages(account)}
-                      className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
                     >
                       {account.pages.every((p) => accPageIds.includes(p.pageId))
                         ? 'Deselect All'
@@ -282,16 +282,16 @@ export const PlatformSelector = ({ selectedIds = [], selectedPages = {}, onChang
                         className={cn(
                           'flex items-center gap-3 px-4 py-2.5 cursor-pointer transition-colors',
                           'border-b border-slate-100 last:border-0',
-                          pageSelected ? 'bg-indigo-50' : 'bg-white hover:bg-slate-50'
+                          pageSelected ? 'bg-indigo-50/50' : 'bg-white hover:bg-slate-50'
                         )}
                       >
                         <Checkbox
                           checked={pageSelected}
                           onCheckedChange={() => handleTogglePage(account, page.pageId)}
-                          className="data-[state=checked]:bg-indigo-600 flex-shrink-0"
+                          className="flex-shrink-0"
                         />
 
-                        <div className="w-7 h-7 rounded-full bg-indigo-100 flex items-center justify-center flex-shrink-0">
+                        <div className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center flex-shrink-0">
                           <PlatformIcon platform={account.platform} size="sm" />
                         </div>
 

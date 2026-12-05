@@ -28,13 +28,13 @@ const TABS = [
 const IDEA_PLATFORMS = 'facebook,instagram,youtube';
 
 const inputCls =
-  'px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/10';
+  'h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 shadow-sm outline-none hover:border-slate-300 focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10';
 
 const CreateButton = ({ onClick, label }) => (
   <button
     type="button"
     onClick={onClick}
-    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[11px] font-bold hover:bg-indigo-700 whitespace-nowrap shadow-sm"
+    className="sh-btn-gradient inline-flex items-center gap-1 h-7 px-3 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0"
   >
     <Sparkles className="w-3 h-3" /> {label}
   </button>
@@ -42,7 +42,7 @@ const CreateButton = ({ onClick, label }) => (
 
 const SectionTitle = ({ icon: Icon, children, right }) => (
   <div className="flex items-center justify-between gap-2 mb-3">
-    <h4 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+    <h4 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
       <Icon className="w-3.5 h-3.5" /> {children}
     </h4>
     {right}
@@ -64,7 +64,7 @@ const Note = ({ children, tone = 'slate' }) => {
 
 const SkeletonRows = ({ rows = 4 }) => (
   <div className="space-y-2">
-    {Array.from({ length: rows }).map((_, i) => <div key={i} className="h-14 rounded-xl bg-slate-100 animate-pulse" />)}
+    {Array.from({ length: rows }).map((_, i) => <div key={i} className="h-14 rounded-xl bg-gradient-to-r from-slate-100 via-indigo-50/70 to-slate-100 animate-pulse" />)}
   </div>
 );
 
@@ -72,12 +72,12 @@ const SkeletonRows = ({ rows = 4 }) => (
 const GoogleTrendList = ({ trends = [], onCreate, createLabel, limit }) => (
   <ol className="space-y-2">
     {trends.slice(0, limit).map((t, i) => (
-      <li key={`${t.title}-${i}`} className="flex items-start gap-3 p-3 rounded-xl bg-white border border-slate-100 hover:border-indigo-200 transition-colors">
-        <span className="w-6 h-6 rounded-lg bg-slate-100 text-slate-500 text-xs font-black flex items-center justify-center flex-shrink-0">{i + 1}</span>
+      <li key={`${t.title}-${i}`} className="flex items-center gap-3 p-3 rounded-xl bg-white border border-slate-200/80 hover:border-indigo-200 hover:shadow-card-hover transition-all">
+        <span className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center flex-shrink-0 tabular-nums ${i < 3 ? 'sh-grad-logo text-white shadow-sm' : 'bg-indigo-50 text-indigo-600'}`}>{i + 1}</span>
         <div className="flex-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm font-bold text-slate-800">{t.title}</p>
-            {t.traffic && <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">{t.traffic} searches</span>}
+            <p className="text-sm font-semibold text-slate-900">{t.title}</p>
+            {t.traffic && <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 ring-1 ring-inset ring-emerald-200 px-1.5 py-0.5 rounded-md">{t.traffic} searches</span>}
           </div>
           {t.news?.[0]?.url && (
             <a href={t.news[0].url} target="_blank" rel="noopener noreferrer" className="mt-0.5 text-[11px] text-slate-500 hover:text-indigo-600 inline-flex items-center gap-1 max-w-full">
@@ -95,7 +95,7 @@ const GoogleTrendList = ({ trends = [], onCreate, createLabel, limit }) => (
 const YouTubeGrid = ({ videos = [], onCreate, createLabel, compact }) => (
   <div className={`grid gap-3 ${compact ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3'}`}>
     {videos.map((v) => (
-      <div key={v.id} className="rounded-2xl border border-slate-100 bg-white overflow-hidden flex flex-col">
+      <div key={v.id} className="rounded-2xl border border-slate-200/80 bg-white overflow-hidden flex flex-col hover:border-indigo-200 hover:shadow-card-hover transition-all">
         <a href={v.url} target="_blank" rel="noopener noreferrer" className="relative block aspect-video bg-slate-100 group">
           {v.thumbnail && <img src={v.thumbnail} alt="" className="w-full h-full object-cover" loading="lazy" />}
           <span className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/20 transition-colors">
@@ -105,7 +105,7 @@ const YouTubeGrid = ({ videos = [], onCreate, createLabel, compact }) => (
           </span>
         </a>
         <div className="p-3 flex-1 flex flex-col gap-2">
-          <p className="text-xs font-bold text-slate-800 line-clamp-2">{v.title}</p>
+          <p className="text-xs font-semibold text-slate-900 line-clamp-2">{v.title}</p>
           <p className="text-[11px] text-slate-500 font-medium truncate">{v.channel}{v.views ? ` · ${formatCount(v.views)} views` : ''}</p>
           <div className="mt-auto flex items-center justify-between gap-2">
             <a href={v.url} target="_blank" rel="noopener noreferrer" className="text-[11px] font-bold text-slate-500 hover:text-red-600 inline-flex items-center gap-1">
@@ -166,12 +166,12 @@ const IdeaList = ({ ideas = [], onCreate, createLabel, loading, error }) => {
   return (
     <div className="space-y-2">
       {ideas.map((idea, i) => (
-        <div key={i} className="p-3 rounded-xl bg-white border border-slate-100 hover:border-indigo-200 transition-colors">
+        <div key={i} className="p-3.5 rounded-xl bg-white border border-slate-200/80 hover:border-indigo-200 hover:shadow-card-hover transition-all">
           <div className="flex flex-col sm:flex-row sm:items-start gap-3">
             <div className="flex-1 min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <PlatformIcon platform={idea.platform} size="sm" />
-                <p className="text-sm font-bold text-slate-800">{idea.topic}</p>
+                <p className="text-sm font-semibold text-slate-900">{idea.topic}</p>
                 {idea.format && <span className="px-2 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-[10px] font-bold text-slate-600 uppercase">{idea.format}</span>}
                 {idea.urgency && <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-100 text-[10px] font-bold text-amber-700 uppercase">{idea.urgency}</span>}
               </div>
@@ -194,8 +194,8 @@ const EventList = ({ events = [], onCreate, createLabel }) => (
     {events.map((ev, i) => {
       const d = new Date(`${ev.date}T00:00:00`);
       return (
-        <div key={`${ev.date}-${i}`} className="flex gap-4 p-4 rounded-2xl border border-slate-100 bg-white">
-          <div className="flex-shrink-0 w-14 h-16 rounded-xl bg-gradient-to-b from-indigo-500 to-purple-500 text-white flex flex-col items-center justify-center">
+        <div key={`${ev.date}-${i}`} className="flex gap-4 p-4 rounded-2xl border border-slate-200/80 bg-white hover:border-indigo-200 hover:shadow-card-hover transition-all">
+          <div className="flex-shrink-0 w-14 h-16 rounded-xl sh-grad-logo text-white flex flex-col items-center justify-center shadow-button">
             <span className="text-[10px] font-bold uppercase">{d.toLocaleDateString('en-US', { month: 'short' })}</span>
             <span className="text-xl font-black leading-none">{d.getDate()}</span>
           </div>
@@ -212,7 +212,7 @@ const EventList = ({ events = [], onCreate, createLabel }) => (
             )}
             {ev.description && <p className="text-xs text-slate-600 font-medium">{ev.description}</p>}
             {ev.contentIdeas?.map((idea, j) => (
-              <div key={j} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50">
+              <div key={j} className="flex items-center justify-between gap-2 p-2 pl-3 rounded-lg bg-slate-50 border border-slate-100">
                 <p className="text-xs text-slate-700 font-medium">{idea}</p>
                 <CreateButton onClick={() => onCreate(`${ev.name} (${ev.date}): ${idea}`, null)} label={createLabel} />
               </div>
@@ -352,15 +352,13 @@ export const TrendsExplorer = ({
     <div className="space-y-4">
       {/* Controls */}
       <div className="flex flex-col 2xl:flex-row 2xl:items-center gap-2">
-        <div className="flex gap-1 bg-slate-100 p-1 rounded-xl overflow-x-auto flex-1">
+        <div className="sh-segmented !flex overflow-x-auto flex-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                tab === t.id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
-              }`}
+              className={`sh-segmented__btn flex-1 !h-8 !text-xs ${tab === t.id ? 'is-active' : ''}`}
             >
               <t.icon className={`w-3.5 h-3.5 ${tab === t.id ? t.color : ''}`} /> {t.label}
             </button>
@@ -379,14 +377,14 @@ export const TrendsExplorer = ({
             className={`${inputCls} flex-1 min-w-0 2xl:flex-none 2xl:w-44`}
             title="Ideas are tailored to this niche"
           />
-          <button type="button" onClick={refreshAll} disabled={busy} className="p-2 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-indigo-600 disabled:opacity-50" title="Refresh">
+          <button type="button" onClick={refreshAll} disabled={busy} className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white shadow-sm text-slate-500 hover:text-indigo-600 hover:border-indigo-200 disabled:opacity-50" title="Refresh">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
       {ideas?.summary && tab !== 'festivals' && (
-        <div className="flex items-start gap-2 p-3 rounded-xl bg-indigo-50 border border-indigo-100 text-xs sm:text-sm text-indigo-900 font-medium">
+        <div className="flex items-start gap-2.5 p-3.5 rounded-xl border border-indigo-100 text-xs sm:text-sm text-indigo-900 font-medium [background:var(--grad-soft)]">
           <Lightbulb className="w-4 h-4 mt-0.5 flex-shrink-0 text-indigo-500" /> {ideas.summary}
         </div>
       )}

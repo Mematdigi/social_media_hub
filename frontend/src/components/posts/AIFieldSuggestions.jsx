@@ -64,7 +64,7 @@ export const AISuggestBar = ({ ai, onSuggest, onImprove, canImprove }) => {
     <div className="rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50/80 via-purple-50/50 to-pink-50/40 p-4 space-y-3">
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-sm flex-shrink-0">
+          <div className="w-9 h-9 rounded-xl sh-grad-logo flex items-center justify-center shadow-sm flex-shrink-0">
             <Sparkles className="w-4 h-4 text-white" />
           </div>
           <div className="min-w-0">
@@ -94,7 +94,7 @@ export const AISuggestBar = ({ ai, onSuggest, onImprove, canImprove }) => {
             type="button"
             onClick={onSuggest}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white text-xs font-bold shadow-sm disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl sh-btn-gradient text-white text-xs font-bold shadow-sm disabled:opacity-60"
           >
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
             {loading ? 'Thinking…' : 'Suggest'}
@@ -287,7 +287,7 @@ export const CaptionSuggestions = ({ captions = [], current = '', onPick, loadin
             <button
               type="button"
               onClick={() => onPick(selected.text)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700"
+              className="sh-btn-gradient inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold"
             >
               {isUsed ? <><Check className="w-3.5 h-3.5" /> In use</> : <><PenLine className="w-3.5 h-3.5" /> Use this caption</>}
             </button>
