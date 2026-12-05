@@ -101,3 +101,5 @@ frontend/node_modules/.cache/default-development/6.pack
 .enves
 backend/uploads/
 backend/uploads/*
+*.log
+backend/twitter-cookies-*.json
