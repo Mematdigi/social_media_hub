@@ -45,7 +45,7 @@ export const PlatformIcon = ({
     return (
       <div
         className={cn(
-          'rounded-xl flex items-center justify-center',
+          'rounded-xl flex items-center justify-center shadow-sm ring-1 ring-inset ring-black/5',
           bgSizes[size],
           className
         )}

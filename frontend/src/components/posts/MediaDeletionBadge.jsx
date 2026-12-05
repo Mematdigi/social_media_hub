@@ -150,7 +150,7 @@ export const MediaDeletionBadge = ({ post, onUpdated }) => {
               type="button"
               onClick={save}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50"
+              className="sh-btn-gradient inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold disabled:opacity-50"
             >
               {saving && <Loader2 className="w-3 h-3 animate-spin" />}
               Save

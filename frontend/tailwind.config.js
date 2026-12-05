@@ -1,4 +1,15 @@
 /** @type {import('tailwindcss').Config} */
+const defaultColors = require('tailwindcss/colors');
+
+// Design-token driven scales. Values live as RGB channels in
+// src/assets/scss/_theme.scss so every utility (incl. /opacity variants)
+// resolves to the same palette.
+const tokenScale = (name) =>
+  [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950].reduce((acc, step) => {
+    acc[step] = `rgb(var(--${name}-${step}) / <alpha-value>)`;
+    return acc;
+  }, {});
+
 module.exports = {
   darkMode: ["class"],
   content: [
@@ -18,6 +29,15 @@ module.exports = {
         body: ['DM Sans', 'sans-serif'],
       },
       colors: {
+        // Neutral "ink" scale replaces Tailwind slate everywhere
+        slate: tokenScale('ink'),
+        ink: tokenScale('ink'),
+        // Brand scale replaces Tailwind indigo everywhere
+        indigo: tokenScale('brand'),
+        brand: tokenScale('brand'),
+        // Refined semantic families
+        green: defaultColors.emerald,
+        yellow: defaultColors.amber,
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",
@@ -86,9 +106,10 @@ module.exports = {
         "3xl": "1.5rem",
       },
       boxShadow: {
-        'card': '0 2px 8px rgba(0,0,0,0.04), 0 12px 24px rgba(0,0,0,0.04)',
-        'card-hover': '0 8px 30px rgba(99,102,241,0.15)',
-        'button': '0 4px 14px 0 rgba(99,102,241,0.39)',
+        'card': 'var(--shadow-card)',
+        'card-hover': 'var(--shadow-card-hover)',
+        'button': 'var(--shadow-button)',
+        'pop': 'var(--shadow-pop)',
       },
       keyframes: {
         "accordion-down": {

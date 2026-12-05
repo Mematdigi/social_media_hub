@@ -6,12 +6,14 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   Bot, Send, Paperclip, X, Plus, Trash2, Loader2, Image as ImageIcon, Video,
   Check, AlertTriangle, Clock, ExternalLink, History, Sparkles, CalendarClock,
 } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
+import { useViewport } from '../components/layout/useShellData';
 import { PlatformIcon } from '../components/accounts/PlatformIcon';
 import { useAccounts } from '../context/AccountsContext';
 import { agentAPI, accountsAPI } from '../services/api';
@@ -180,9 +182,9 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
     const ok = ['posted', 'scheduled'].includes(item.status);
     const shownMedia = final.mediaUrls || data.media_urls || [];
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-card">
         <div className={cn(
-          'flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b',
+          'flex flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-sm font-semibold border-b',
           ok ? 'bg-emerald-50 text-emerald-700 border-emerald-100'
             : ['cancelled', 'dismissed'].includes(item.status) ? 'bg-slate-50 text-slate-500 border-slate-100'
               : 'bg-amber-50 text-amber-800 border-amber-100'
@@ -193,9 +195,9 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
             <span className="font-normal"> for {format(new Date(final.scheduledAt), 'EEE d MMM, h:mm a')}</span>
           )}
         </div>
-        <div className="p-4 flex gap-4">
-          {shownMedia[0] && <MediaThumb url={shownMedia[0]} className="w-20 h-20 rounded-xl shrink-0" />}
-          <p className="text-sm text-slate-600 whitespace-pre-wrap line-clamp-4">{final.caption || data.caption}</p>
+        <div className="p-3 sm:p-4 flex gap-3 sm:gap-4">
+          {shownMedia[0] && <MediaThumb url={shownMedia[0]} className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl shrink-0" />}
+          <p className="min-w-0 text-sm text-slate-600 whitespace-pre-wrap break-words line-clamp-4">{final.caption || data.caption}</p>
         </div>
         {results.length > 0 && (
           <ul className="px-4 pb-4 space-y-1.5">
@@ -221,18 +223,18 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
 
   // ── Open card ──
   return (
-    <div className="rounded-2xl border-2 border-indigo-200 bg-white shadow-sm overflow-hidden">
-      <div className="px-5 pt-4 pb-3 border-b border-slate-100">
-        <p className="font-heading font-bold text-slate-900">Ready to post</p>
+    <div className="relative rounded-2xl border border-indigo-200 bg-white shadow-card-hover overflow-hidden sh-card--accent">
+      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-100 [background:var(--grad-soft)]">
+        <p className="font-heading font-semibold text-slate-900 flex items-center gap-2"><Sparkles className="w-4 h-4 text-purple-500" />Ready to post</p>
         {data.notes && <p className="text-sm text-slate-500 mt-0.5">{data.notes}</p>}
       </div>
 
-      <div className="p-5 space-y-5">
+      <div className="p-4 sm:p-5 space-y-5">
         {mediaUrls.length > 0 && (
           <div className="flex gap-3 flex-wrap">
             {mediaUrls.map(url => (
               <div key={url} className="relative">
-                <MediaThumb url={url} className="w-28 h-28 rounded-xl border border-slate-200" />
+                <MediaThumb url={url} className="w-24 h-24 sm:w-28 sm:h-28 rounded-xl border border-slate-200" />
                 <button
                   type="button"
                   onClick={() => setMediaUrls(prev => prev.filter(u => u !== url))}
@@ -253,7 +255,7 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
             value={caption}
             onChange={e => { setCaption(e.target.value); setProblem(''); }}
             rows={Math.min(12, Math.max(4, caption.split('\n').length + 1))}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-3 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-3 text-sm text-slate-800 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 focus:bg-white"
           />
           <p className={cn('text-xs mt-1', platforms.includes('twitter') && caption.length > 280 ? 'text-red-600' : 'text-slate-400')}>
             {caption.length} characters{platforms.includes('twitter') ? ' · X limit 280' : ''}
@@ -268,7 +270,7 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
               value={youtubeTitle}
               maxLength={100}
               onChange={e => setYoutubeTitle(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15"
             />
           </div>
         )}
@@ -282,17 +284,17 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
               {accounts.map(acc => {
                 const on = selected.includes(acc.id);
                 return (
-                  <div key={acc.id} className={cn('rounded-xl border transition-colors', on ? 'border-indigo-300 bg-indigo-50/50' : 'border-slate-200')}>
-                    <label className="flex items-center gap-3 px-3 py-2.5 cursor-pointer">
+                  <div key={acc.id} className={cn('rounded-xl border transition-all', on ? 'border-indigo-300 bg-indigo-50/50 ring-4 ring-indigo-500/10' : 'border-slate-200 hover:border-slate-300')}>
+                    <label className="flex items-center gap-3 px-3 min-h-[44px] py-2 cursor-pointer">
                       <input type="checkbox" checked={on} onChange={() => toggleAccount(acc)} className="w-4 h-4 accent-indigo-600" />
                       <PlatformIcon platform={acc.platform} size="sm" showBackground />
-                      <span className="text-sm font-medium text-slate-800 truncate">{acc.accountName || acc.platform}</span>
-                      <span className="text-xs text-slate-400 capitalize ml-auto">{acc.platform === 'twitter' ? 'X' : acc.platform}</span>
+                      <span className="min-w-0 text-sm font-medium text-slate-800 truncate">{acc.accountName || acc.platform}</span>
+                      <span className="shrink-0 text-xs text-slate-400 capitalize ml-auto">{acc.platform === 'twitter' ? 'X' : acc.platform}</span>
                     </label>
                     {on && acc.platform === 'facebook' && acc.pages?.length > 0 && (
-                      <div className="px-3 pb-3 pl-10 grid sm:grid-cols-2 gap-1.5">
+                      <div className="px-3 pb-3 pl-6 sm:pl-10 grid sm:grid-cols-2 gap-1.5">
                         {acc.pages.map(p => (
-                          <label key={p.pageId} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                          <label key={p.pageId} className="flex items-center gap-2 min-h-[36px] min-w-0 text-sm text-slate-700 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={(pages[acc.id] || []).includes(p.pageId)}
@@ -314,7 +316,7 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
         <div>
           <p className="text-sm font-semibold text-slate-700 mb-2">When?</p>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 p-1 bg-slate-50" role="radiogroup" aria-label="When to post">
+            <div className="sh-segmented" role="radiogroup" aria-label="When to post">
               {[['now', 'Now'], ['schedule', 'Schedule']].map(([value, label]) => (
                 <button
                   key={value}
@@ -323,8 +325,8 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
                   aria-checked={mode === value}
                   onClick={() => setMode(value)}
                   className={cn(
-                    'px-3.5 py-1.5 rounded-lg text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
-                    mode === value ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'
+                    'sh-segmented__btn focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500',
+                    mode === value && 'is-active'
                   )}
                 >
                   {label}
@@ -337,7 +339,7 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
                 value={when}
                 min={toLocalInput(new Date())}
                 onChange={e => { setWhen(e.target.value); setProblem(''); }}
-                className="rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="h-10 w-full sm:w-auto min-w-0 rounded-xl border border-slate-200 px-3 text-sm shadow-sm focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15"
                 aria-label="Scheduled date and time"
               />
             )}
@@ -355,7 +357,7 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
             type="button"
             disabled={disabled || Boolean(submitting)}
             onClick={() => submit(mode === 'schedule' ? 'schedule' : 'post')}
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-500"
+            className="sh-btn-gradient flex-1 sm:flex-none justify-center inline-flex items-center gap-2 rounded-xl h-11 sm:h-10 px-5 text-sm font-semibold disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-500"
           >
             {submitting && submitting !== 'cancel'
               ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -368,7 +370,7 @@ const ProposalCard = ({ item, accounts, onConfirm, disabled }) => {
             type="button"
             disabled={disabled || Boolean(submitting)}
             onClick={() => submit('cancel')}
-            className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            className="rounded-xl h-11 sm:h-10 px-4 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
             Cancel
           </button>
@@ -386,14 +388,14 @@ const ChatItem = ({ item, accounts, onConfirm, busy }) => {
   if (item.type === 'user') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] space-y-2">
+        <div className="max-w-[88%] sm:max-w-[85%] min-w-0 space-y-2">
           {item.attachments?.length > 0 && (
             <div className="flex gap-2 justify-end flex-wrap">
               {item.attachments.map(a => <MediaThumb key={a.url} url={a.url} className="w-24 h-24 rounded-xl border border-slate-200" />)}
             </div>
           )}
           {item.text && (
-            <div className="rounded-2xl rounded-br-md bg-indigo-600 px-4 py-2.5 text-[15px] leading-relaxed text-white whitespace-pre-wrap">
+            <div className="rounded-2xl rounded-br-md sh-grad-brand shadow-button px-4 py-2.5 text-[15px] leading-relaxed text-white whitespace-pre-wrap break-words">
               {item.text}
             </div>
           )}
@@ -405,17 +407,17 @@ const ChatItem = ({ item, accounts, onConfirm, busy }) => {
   if (item.type === 'assistant') {
     return (
       <div className="flex gap-3">
-        <div className="w-8 h-8 rounded-xl bg-slate-900 flex items-center justify-center shrink-0">
-          <Bot className="w-4 h-4 text-white" />
+        <div className="sh-logo-mark !w-8 !h-8 !rounded-[0.625rem] shrink-0">
+          <Bot className="!w-4 !h-4" />
         </div>
-        <div className="max-w-[85%] pt-1"><FormattedText text={item.text} /></div>
+        <div className="min-w-0 max-w-[calc(100%-2.75rem)] sm:max-w-[85%] break-words rounded-2xl rounded-tl-md bg-white border border-slate-200/80 shadow-card px-3.5 sm:px-4 py-3"><FormattedText text={item.text} /></div>
       </div>
     );
   }
 
   if (item.type === 'activity') {
     return (
-      <div className={cn('flex items-center gap-2 pl-11 text-xs', item.error ? 'text-red-600' : 'text-slate-400')}>
+      <div className={cn('sm:ml-11 inline-flex items-center gap-2 min-h-[1.75rem] py-1 px-2.5 rounded-full text-xs font-medium', item.error ? 'text-red-700 bg-red-50 ring-1 ring-inset ring-red-100' : 'text-emerald-700 bg-emerald-50 ring-1 ring-inset ring-emerald-100')}>
         {item.error ? <AlertTriangle className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
         {item.text}
       </div>
@@ -424,8 +426,8 @@ const ChatItem = ({ item, accounts, onConfirm, busy }) => {
 
   if (item.type === 'image') {
     return (
-      <div className="pl-11">
-        <figure className="inline-block max-w-md rounded-2xl border border-slate-200 bg-white p-2">
+      <div className="sm:pl-11 min-w-0">
+        <figure className="inline-block w-full sm:w-auto max-w-md rounded-2xl border border-slate-200 bg-white p-2 shadow-card">
           {item.beforeUrl ? (
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -464,8 +466,8 @@ const ChatItem = ({ item, accounts, onConfirm, busy }) => {
   // 🆕 AI-generated video
   if (item.type === 'video') {
     return (
-      <div className="pl-11">
-        <figure className="inline-block max-w-sm rounded-2xl border border-slate-200 bg-white p-2">
+      <div className="sm:pl-11 min-w-0">
+        <figure className="inline-block w-full sm:w-auto max-w-sm rounded-2xl border border-slate-200 bg-white p-2">
           <video src={item.url} controls playsInline preload="metadata" className="w-full max-h-[480px] rounded-xl bg-slate-900" />
           <div className="flex items-center justify-between gap-3 px-1 pt-2">
             <div className="min-w-0">
@@ -486,11 +488,11 @@ const ChatItem = ({ item, accounts, onConfirm, busy }) => {
   // 🆕 Out of AI credits
   if (item.type === 'credits') {
     return (
-      <div className="pl-11">
+      <div className="sm:pl-11 min-w-0">
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
           <Sparkles className="w-4 h-4 text-indigo-500" />
-          <span className="flex-1 min-w-[200px]">{item.text}</span>
-          <a href="/credits" className="rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-4 py-1.5 text-xs font-semibold text-white">Upgrade</a>
+          <span className="flex-1 min-w-[12rem]">{item.text}</span>
+          <a href="/credits" className="sh-btn-gradient inline-flex items-center h-9 rounded-xl px-4 text-xs font-semibold">Upgrade</a>
         </div>
       </div>
     );
@@ -498,7 +500,7 @@ const ChatItem = ({ item, accounts, onConfirm, busy }) => {
 
   if (item.type === 'proposal') {
     return (
-      <div className="pl-11 max-w-2xl">
+      <div className="sm:pl-11 max-w-2xl min-w-0">
         <ProposalCard item={item} accounts={accounts} onConfirm={onConfirm} disabled={busy} />
       </div>
     );
@@ -506,7 +508,7 @@ const ChatItem = ({ item, accounts, onConfirm, busy }) => {
 
   if (item.type === 'error') {
     return (
-      <div className="pl-11 flex items-start gap-2 text-sm text-red-600" role="alert">
+      <div className="sm:pl-11 flex items-start gap-2 text-sm text-red-600 break-words" role="alert">
         <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {item.text}
       </div>
     );
@@ -653,36 +655,70 @@ export default function AIAgent() {
     }
   };
 
+  // 🆕 Prompt handed over from the Dashboard AI assistant — send it once
+  const location = useLocation();
+  const routerNavigate = useNavigate();
+  const handedOff = useRef(false);
+  useEffect(() => {
+    const prompt = location.state?.agentPrompt;
+    if (!prompt || handedOff.current) return;
+    handedOff.current = true;
+    routerNavigate(location.pathname, { replace: true, state: null }); // don't resend on refresh
+    send(prompt);
+  }, [location.state]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const display = session?.display || [];
+  // Short placeholder on phones so it fits on one line
+  const compactPlaceholder = useViewport() !== 'desktop';
   const notReady = status && !status.configured;
 
   return (
-    <PageWrapper>
-      <div className="relative flex gap-6 h-[calc(100vh-3rem)] md:h-[calc(100vh-5rem)]">
+    <PageWrapper fill>
+      <div className="relative flex-1 min-h-0 flex gap-4 lg:gap-5">
+        {/* Backdrop for the chat-history drawer (below lg) */}
+        {showHistory && (
+          <div
+            aria-hidden="true"
+            onClick={() => setShowHistory(false)}
+            className="absolute inset-0 z-10 rounded-[1.125rem] bg-slate-950/30 lg:hidden"
+          />
+        )}
         {/* ── Chat history ── */}
-        <aside className={cn(
-          'w-64 shrink-0 flex-col rounded-2xl border border-slate-200 bg-white',
-          showHistory ? 'flex absolute inset-y-0 left-0 z-20 shadow-xl lg:static lg:shadow-none' : 'hidden lg:flex'
-        )}>
-          <div className="p-3 border-b border-slate-100">
+        <aside
+          aria-label="Chat history"
+          className={cn(
+            'w-[min(18rem,85%)] lg:w-64 xl:w-72 shrink-0 flex-col sh-card overflow-hidden',
+            showHistory ? 'flex absolute inset-y-0 left-0 z-20 shadow-pop lg:static lg:shadow-card' : 'hidden lg:flex'
+          )}
+        >
+          <div className="p-3 border-b border-slate-100 flex items-center gap-2">
             <button
               type="button"
               onClick={newChat}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="sh-btn-gradient w-full inline-flex items-center justify-center gap-2 rounded-xl h-10 px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               <Plus className="w-4 h-4" /> New chat
             </button>
+            <button
+              type="button"
+              onClick={() => setShowHistory(false)}
+              className="lg:hidden shrink-0 w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              aria-label="Close chat history"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <nav className="flex-1 overflow-y-auto p-2" aria-label="Previous chats">
+          <nav className="flex-1 overflow-y-auto p-2 space-y-0.5" aria-label="Previous chats">
+            {sessions.length > 0 && <p className="sh-eyebrow px-3 pt-2 pb-1.5">Recent chats</p>}
             {sessions.length === 0 && <p className="px-3 py-4 text-sm text-slate-400">Your chats will appear here.</p>}
             {sessions.map(s => (
               <div
                 key={s.id}
-                className={cn('group flex items-center rounded-xl', session?.id === s.id ? 'bg-indigo-50' : 'hover:bg-slate-50')}
+                className={cn('group flex items-center rounded-xl transition-colors', session?.id === s.id ? '[background:var(--grad-soft)] ring-1 ring-inset ring-indigo-100' : 'hover:bg-slate-50')}
               >
                 <button
                   type="button"
-                  onClick={() => openSession(s.id)}
+                  onClick={() => { openSession(s.id); setShowHistory(false); }}
                   className="flex-1 min-w-0 text-left px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-xl"
                 >
                   <span className={cn('block text-sm truncate', session?.id === s.id ? 'text-indigo-700 font-medium' : 'text-slate-700')}>{s.title}</span>
@@ -691,7 +727,7 @@ export default function AIAgent() {
                 <button
                   type="button"
                   onClick={() => deleteSession(s.id)}
-                  className="p-2 mr-1 rounded-lg text-slate-300 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  className="p-2 mr-1 rounded-lg text-slate-400 lg:text-slate-300 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                   aria-label={`Delete chat ${s.title}`}
                 >
                   <Trash2 className="w-4 h-4" />
@@ -702,20 +738,22 @@ export default function AIAgent() {
         </aside>
 
         {/* ── Conversation ── */}
-        <section className="flex-1 min-w-0 flex flex-col rounded-2xl border border-slate-200 bg-white">
-          <header className="flex items-center gap-3 px-5 py-3.5 border-b border-slate-100">
+        <section className="flex-1 min-w-0 flex flex-col sh-card overflow-hidden">
+          <header className="flex items-center gap-2.5 sm:gap-3 px-3 sm:px-5 h-14 sm:h-16 shrink-0 border-b border-slate-100 bg-gradient-to-r from-indigo-50/50 via-white to-pink-50/30">
             <button
               type="button"
               onClick={() => setShowHistory(v => !v)}
-              className="lg:hidden p-2 -ml-2 rounded-lg text-slate-500 hover:bg-slate-100"
+              className="lg:hidden w-10 h-10 -ml-1 inline-flex items-center justify-center shrink-0 rounded-lg text-slate-500 hover:bg-slate-100"
               aria-label="Show previous chats"
+              aria-expanded={showHistory}
             >
               <History className="w-5 h-5" />
             </button>
-            <div className="w-9 h-9 rounded-xl bg-slate-900 flex items-center justify-center">
-              <Bot className="w-5 h-5 text-white" />
+            <div className="sh-logo-mark relative max-[374px]:hidden">
+              <Bot />
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h1 className="font-heading font-bold text-slate-900 leading-tight">AI Agent</h1>
               <p className="text-xs text-slate-400 truncate">
                 {status?.configured
@@ -726,33 +764,34 @@ export default function AIAgent() {
           </header>
 
           {notReady && (
-            <div className="mx-5 mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <div className="mx-3 sm:mx-5 mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
               <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {status.reason}
             </div>
           )}
           {status?.configured && status.images && !status.images.configured && (
-            <div className="mx-5 mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+            <div className="mx-3 sm:mx-5 mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
               <ImageIcon className="w-4 h-4 mt-0.5 shrink-0" /> Image generation is off. {status.images.reason}
             </div>
           )}
 
-          <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-6 space-y-5">
+          <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-6 py-5 sm:py-6 space-y-5 bg-[radial-gradient(60%_40%_at_50%_0%,rgb(var(--brand-50)),transparent)]">
             {display.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center max-w-xl mx-auto">
-                <h2 className="font-heading text-2xl md:text-3xl font-bold text-slate-900">What should we post today?</h2>
-                <p className="mt-2 text-slate-500">
+              <div className="min-h-full flex flex-col items-center justify-center text-center max-w-2xl mx-auto py-4">
+                <div className="sh-logo-mark sh-logo-mark--lg !w-14 !h-14 !rounded-2xl mb-5"><Sparkles /></div>
+                <h2 className="font-heading text-[1.375rem] sm:text-2xl md:text-3xl font-bold text-slate-900">What should we <span className="sh-text-grad">post today?</span></h2>
+                <p className="mt-2 text-sm sm:text-base text-slate-500">
                   Describe the post, attach photos or videos, and say where and when. You’ll pick the channels and approve every post before it goes out.
                 </p>
-                <div className="mt-6 grid sm:grid-cols-2 gap-2 w-full">
+                <div className="mt-6 sm:mt-7 grid sm:grid-cols-2 gap-2.5 sm:gap-3 w-full">
                   {STARTERS.map(text => (
                     <button
                       key={text}
                       type="button"
                       disabled={busy || notReady}
                       onClick={() => (text.startsWith('Enhance') || text.startsWith('Turn my video') ? (setDraft(text), fileRef.current?.click()) : send(text))}
-                      className="text-left rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                      className="group text-left rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm text-slate-700 shadow-card hover:border-indigo-200 hover:shadow-card-hover hover:-translate-y-0.5 transition-all disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
-                      {text}
+                      <Sparkles className="inline w-3.5 h-3.5 mr-1.5 -mt-0.5 text-purple-500" />{text}
                     </button>
                   ))}
                 </div>
@@ -772,7 +811,7 @@ export default function AIAgent() {
           </div>
 
           {/* ── Composer ── */}
-          <div className="border-t border-slate-100 p-4">
+          <div className="shrink-0 border-t border-slate-100 p-2.5 sm:p-4 bg-white">
             {(attachments.length > 0 || uploading !== null) && (
               <div className="flex gap-2 mb-3 flex-wrap">
                 {attachments.map(a => (
@@ -803,13 +842,13 @@ export default function AIAgent() {
               </div>
             )}
 
-            <div className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-2 focus-within:ring-2 focus-within:ring-indigo-500 focus-within:bg-white">
+            <div className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-2 shadow-sm transition-all focus-within:border-indigo-400 focus-within:ring-4 focus-within:ring-indigo-500/15 focus-within:bg-white">
               <input ref={fileRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleFiles} />
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 disabled={busy || uploading !== null}
-                className="p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 aria-label="Attach photos or videos"
               >
                 <Paperclip className="w-5 h-5" />
@@ -822,23 +861,23 @@ export default function AIAgent() {
                   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
                 }}
                 rows={Math.min(6, Math.max(1, draft.split('\n').length))}
-                placeholder={notReady ? 'The AI Agent is not set up yet' : 'e.g. Post this photo on Instagram tomorrow at 7 PM with a festive caption'}
+                placeholder={notReady ? 'The AI Agent is not set up yet' : compactPlaceholder ? 'Message the AI Agent…' : 'e.g. Post this photo on Instagram tomorrow at 7 PM with a festive caption'}
                 disabled={notReady}
-                className="flex-1 resize-none bg-transparent px-1 py-2.5 text-[15px] text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                className="sh-placeholder-1line flex-1 min-w-0 max-h-40 resize-none bg-transparent px-1 py-2.5 text-[15px] text-slate-800 placeholder:text-slate-400 focus:outline-none"
                 aria-label="Message the AI Agent"
               />
               <button
                 type="button"
                 onClick={() => send()}
                 disabled={busy || notReady || uploading !== null || (!draft.trim() && !attachments.length)}
-                className="p-2.5 rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-500"
+                className="sh-btn-gradient shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-500"
                 aria-label="Send"
               >
                 {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
               </button>
             </div>
-            <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
-              <Clock className="w-3.5 h-3.5" /> Times are in IST. Nothing is posted until you press Post now or Schedule.
+            <p className="mt-2 flex items-start sm:items-center gap-1.5 text-[11px] sm:text-xs text-slate-400">
+              <Clock className="w-3.5 h-3.5 shrink-0 mt-px sm:mt-0" /> Times are in IST. Nothing is posted until you press Post now or Schedule.
             </p>
           </div>
         </section>

@@ -5,7 +5,6 @@
 //   • Usage    — credits used per day, active users, average credits per AI post, top users
 //   • Creators — separate logins for your company's creators: free AI, every use tracked
 //   • Requests — approve after you receive the payment → the plan's credits are added
-//   • Meta testers — 🆕 Facebook/Instagram beta access requests (components/admin/MetaTestersTab.jsx)
 //   • Users    — search anyone and add / remove AI post, image and video credits
 //   • Payments — Razorpay payments made on the website (credits are added automatically)
 //   • Plans    — prices, GST, credits per plan, the ₹149 top-up and the free sign-up credits
@@ -14,17 +13,17 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Building2, Check, Loader2, Plus, Save, Search, ShieldCheck, Trash2, X } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
+import { PageHeader } from '../components/layout/PageHeader';
 import { adminAPI } from '../services/api';
 import { cn } from '../lib/utils';
 import AiCostsTab from '../components/admin/AiCostsTab'; // 🆕
-import MetaTestersTab from '../components/admin/MetaTestersTab'; // 🆕 Facebook/Instagram beta testers
 
 const errorText = (error, fallback) => error?.response?.data?.detail || error?.message || fallback;
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const KINDS = [['post', 'Posts'], ['image', 'Images'], ['video', 'Videos']];
 const creditLine = (c = {}) => KINDS.map(([k, l]) => (c[k] ? `${c[k]} ${l.toLowerCase()}` : null)).filter(Boolean).join(' · ') || '—';
 
-const inputCls = 'w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100';
+const inputCls = 'w-full min-w-0 h-10 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15';
 
 // ── Requests ─────────────────────────────────────────────────────────────────
 const RequestsTab = ({ onChanged }) => {
@@ -60,21 +59,21 @@ const RequestsTab = ({ onChanged }) => {
       <div className="mb-4 flex flex-wrap gap-2">
         {['pending', 'approved', 'rejected', 'cancelled', 'all'].map((s) => (
           <button key={s} type="button" onClick={() => setStatus(s)}
-            className={cn('rounded-full px-3 py-1.5 text-sm font-medium capitalize', status === s ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
+            className={cn('rounded-full px-3.5 h-9 inline-flex items-center text-sm font-medium capitalize', status === s ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
             {s}
           </button>
         ))}
       </div>
       {!list ? <Loader2 className="w-6 h-6 animate-spin text-indigo-500" /> : list.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-slate-400">No {status === 'all' ? '' : status} requests</p>
+        <p className="rounded-[1.125rem] border border-dashed border-slate-300 bg-white/60 p-8 text-center text-slate-400">No {status === 'all' ? '' : status} requests</p>
       ) : (
         <div className="space-y-3">
           {list.map((r) => (
-            <div key={r.id} className="rounded-2xl border border-slate-200 bg-white p-4">
+            <div key={r.id} className="sh-card p-4">
               <div className="flex flex-wrap items-start gap-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[min(100%,16rem)] flex-1">
                   <p className="font-semibold text-slate-900">{r.planName} · {rupees(r.price)} <span className="font-normal text-slate-400">({r.source})</span></p>
-                  <p className="text-sm text-slate-600">{r.userName} · {r.userEmail}</p>
+                  <p className="text-sm text-slate-600 break-all">{r.userName} · {r.userEmail}</p>
                   <p className="text-xs text-slate-400">{creditLine(r.credits)} · {new Date(r.createdAt).toLocaleString('en-IN')}</p>
                   {r.note && <p className="mt-2 rounded-lg bg-slate-50 px-2 py-1 text-sm text-slate-700">Customer: {r.note}</p>}
                   {r.adminNote && <p className="mt-1 text-xs text-slate-500">Your note: {r.adminNote}</p>}
@@ -84,7 +83,7 @@ const RequestsTab = ({ onChanged }) => {
               {r.status === 'pending' && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <input value={notes[r.id] || ''} onChange={(e) => setNotes((n) => ({ ...n, [r.id]: e.target.value }))}
-                    placeholder="Note (optional, the customer sees it)" className={cn(inputCls, 'flex-1 min-w-[200px]')} />
+                    placeholder="Note (optional, the customer sees it)" className={cn(inputCls, 'flex-1 basis-full sm:basis-auto sm:min-w-[200px]')} />
                   <button type="button" disabled={busy === r.id} onClick={() => act(r, 'approve')}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
                     {busy === r.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />} Paid — approve
@@ -130,7 +129,7 @@ const UsageTab = () => {
       <div className="flex flex-wrap gap-2">
         {[7, 30, 90].map((d) => (
           <button key={d} type="button" onClick={() => setDays(d)}
-            className={cn('rounded-full px-3 py-1.5 text-sm font-medium', days === d ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
+            className={cn('rounded-full px-3.5 h-9 inline-flex items-center text-sm font-medium', days === d ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
             Last {d} days
           </button>
         ))}
@@ -138,7 +137,7 @@ const UsageTab = () => {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {cards.map(([label, value, hint]) => (
-          <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div key={label} className="sh-card p-5">
             <p className="text-sm font-medium text-slate-500">{label}</p>
             <p className="mt-1 font-heading text-2xl font-bold text-slate-900">{value}</p>
             <p className="mt-1 text-xs text-slate-400">{hint}</p>
@@ -146,10 +145,10 @@ const UsageTab = () => {
         ))}
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
-        <div className="mb-4 flex flex-wrap items-center gap-4">
+      <section className="sh-card p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
           <h3 className="font-heading text-lg font-bold text-slate-900">Credits used per day</h3>
-          <div className="ml-auto flex gap-3 text-xs text-slate-500">
+          <div className="sm:ml-auto flex flex-wrap gap-3 text-xs text-slate-500">
             {KINDS.map(([k, l]) => <span key={k} className="flex items-center gap-1"><span className={cn('h-2.5 w-2.5 rounded-sm', KIND_COLORS[k])} />{l}</span>)}
           </div>
         </div>
@@ -165,8 +164,8 @@ const UsageTab = () => {
           </div>
         )}
         {data.daily.length > 0 && (
-          <div className="mt-4 max-h-72 overflow-y-auto">
-            <table className="w-full text-sm">
+          <div className="mt-4 max-h-72 overflow-auto">
+            <table className="w-full text-sm min-w-[36rem]">
               <thead className="sticky top-0 bg-white text-left text-xs uppercase tracking-wide text-slate-500">
                 <tr><th className="py-2">Day</th><th>Posts</th><th>Images</th><th>Videos</th><th>Total</th><th>Company</th><th>Est. cost</th><th>Users</th></tr>
               </thead>
@@ -182,7 +181,7 @@ const UsageTab = () => {
 
       <section>
         <h3 className="mb-3 font-heading text-lg font-bold text-slate-900">Top users ({days} days)</h3>
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+        <div className="sh-card sh-table-scroll">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr><th className="px-4 py-3">User</th><th className="px-4 py-3">Posts</th><th className="px-4 py-3">Images</th><th className="px-4 py-3">Videos</th><th className="px-4 py-3">Total</th><th className="px-4 py-3">Avg / AI post</th><th className="px-4 py-3">Est. cost</th><th className="px-4 py-3">Last used</th></tr>
@@ -226,16 +225,16 @@ const PaymentsTab = () => {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {['paid', 'created', 'failed', 'all'].map((s) => (
           <button key={s} type="button" onClick={() => setStatus(s)}
-            className={cn('rounded-full px-3 py-1.5 text-sm font-medium capitalize', status === s ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
+            className={cn('rounded-full px-3.5 h-9 inline-flex items-center text-sm font-medium capitalize', status === s ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
             {s === 'created' ? 'started, not paid' : s}
           </button>
         ))}
         {list && <span className="ml-auto text-sm text-slate-500">Paid in this list: <b className="text-slate-900">{rupees(total)}</b></span>}
       </div>
       {!list ? <Loader2 className="w-6 h-6 animate-spin text-indigo-500" /> : list.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-slate-400">No payments</p>
+        <p className="rounded-[1.125rem] border border-dashed border-slate-300 bg-white/60 p-8 text-center text-slate-400">No payments</p>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+        <div className="sh-card sh-table-scroll">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
               <tr><th className="px-4 py-3">When</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Plan</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Razorpay id</th></tr>
@@ -277,15 +276,15 @@ const GrantForm = ({ user, onDone }) => {
     }
   };
   return (
-    <form onSubmit={submit} className="mt-3 grid gap-2 rounded-xl bg-slate-50 p-3 md:grid-cols-[repeat(3,90px)_1fr_auto]">
+    <form onSubmit={submit} className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 md:grid-cols-[repeat(3,90px)_1fr_auto]">
       {KINDS.map(([k, l]) => (
         <input key={k} type="number" value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} placeholder={`+ ${l}`} className={inputCls} />
       ))}
-      <input value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder="Reason (e.g. bonus, refund, paid offline)" className={inputCls} />
-      <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
+      <input value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder="Reason (e.g. bonus, refund, paid offline)" className={cn(inputCls, 'col-span-3 md:col-span-1')} />
+      <button type="submit" disabled={saving} className="col-span-3 md:col-span-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 h-10 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
         {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Apply
       </button>
-      <p className="text-xs text-slate-400 md:col-span-5">Use a minus number to remove credits, e.g. -5.</p>
+      <p className="text-xs text-slate-400 col-span-3 md:col-span-5">Use a minus number to remove credits, e.g. -5.</p>
     </form>
   );
 };
@@ -319,24 +318,24 @@ const UsersTab = () => {
   return (
     <div>
       <form onSubmit={(e) => { e.preventDefault(); load(search.trim()); }} className="mb-4 flex gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+        <div className="relative flex-1 min-w-0">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
           <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or email" className={cn(inputCls, 'pl-9')} />
         </div>
-        <button type="submit" className="rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">Search</button>
+        <button type="submit" className="shrink-0 rounded-xl bg-indigo-600 px-4 h-10 text-sm font-semibold text-white hover:bg-indigo-700">Search</button>
       </form>
       {!users ? <Loader2 className="w-6 h-6 animate-spin text-indigo-500" /> : (
-        <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+        <div className="sh-card divide-y divide-slate-100">
           {users.length === 0 && <p className="p-6 text-center text-slate-400">No users found</p>}
           {users.map((u) => (
             <div key={u.id} className="p-4">
               <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[min(100%,16rem)] flex-1">
                   <p className="font-medium text-slate-900">
                     {u.name} {u.isAdmin && <span className="ml-1 rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">admin</span>}
                     {u.company && <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700">company · free</span>}
                   </p>
-                  <p className="text-sm text-slate-500">{u.email} · joined {new Date(u.createdAt).toLocaleDateString('en-IN')}</p>
+                  <p className="text-sm text-slate-500 break-all">{u.email} · joined {new Date(u.createdAt).toLocaleDateString('en-IN')}</p>
                   <p className="mt-1 text-xs text-slate-500">
                     {u.connected?.length ? <>Connected: <b className="capitalize text-slate-700">{u.connected.join(', ')}</b></> : <span className="text-amber-600">No accounts connected</span>}
                     {' · '}30 days: {u.usage30d?.total || 0} credits used ({u.usage30d?.post || 0} posts · {u.usage30d?.image || 0} images · {u.usage30d?.video || 0} videos)
@@ -374,7 +373,7 @@ const UsersTab = () => {
 const PackEditor = ({ pack, onChange, onRemove, showHighlight }) => {
   const set = (patch) => onChange({ ...pack, ...patch });
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+    <div className="sh-card p-4">
       <div className="grid gap-3 md:grid-cols-[1fr_1fr_140px_auto]">
         <label className="text-xs font-semibold text-slate-500">Name<input value={pack.name} onChange={(e) => set({ name: e.target.value })} className={cn(inputCls, 'mt-1')} /></label>
         <label className="text-xs font-semibold text-slate-500">Id (no spaces)<input value={pack.id} onChange={(e) => set({ id: e.target.value })} className={cn(inputCls, 'mt-1')} /></label>
@@ -389,7 +388,7 @@ const PackEditor = ({ pack, onChange, onRemove, showHighlight }) => {
         ))}
       </div>
       <label className="mt-3 block text-xs font-semibold text-slate-500">Features shown to customers (one per line)
-        <textarea rows={3} value={(pack.features || []).join('\n')} onChange={(e) => set({ features: e.target.value.split('\n') })} className={cn(inputCls, 'mt-1')} />
+        <textarea rows={3} value={(pack.features || []).join('\n')} onChange={(e) => set({ features: e.target.value.split('\n') })} className={cn(inputCls, 'mt-1 h-auto')} />
       </label>
       {showHighlight && (
         <label className="mt-2 inline-flex items-center gap-2 text-sm text-slate-600">
@@ -450,7 +449,7 @@ const CreatorsTab = () => {
 
   return (
     <div className="space-y-8">
-      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+      <section className="sh-card p-5">
         <h3 className="font-heading text-lg font-bold text-slate-900">Create a creator account</h3>
         <p className="mt-1 mb-4 text-sm text-slate-500">For your own team. They log in on the website or the app like anyone else, use AI for free, and every use is tracked here and on the Usage tab. An existing account with the same email is converted instead.</p>
         <form onSubmit={create} className="grid gap-3 md:grid-cols-2">
@@ -461,7 +460,7 @@ const CreatorsTab = () => {
             <button type="button" onClick={() => setForm((f) => ({ ...f, password: randomPassword() }))} className="shrink-0 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-600 hover:bg-slate-50">Generate</button>
           </div>
           <input value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder="Note (team / role, optional)" className={inputCls} />
-          <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60 md:col-span-2 md:justify-self-start">
+          <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl sh-btn-gradient px-5 py-2.5 text-sm font-semibold disabled:opacity-60 md:col-span-2 md:justify-self-start">
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Create creator account
           </button>
         </form>
@@ -479,9 +478,9 @@ const CreatorsTab = () => {
           <p className="text-sm text-slate-500">Last 30 days: {totals.credits} credits · ≈ {rupees(totals.cost)} AI cost · {totals.posts} posts published</p>
         </div>
         {!list ? <Loader2 className="w-6 h-6 animate-spin text-indigo-500" /> : list.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-slate-400">No creator accounts yet</p>
+          <p className="rounded-[1.125rem] border border-dashed border-slate-300 bg-white/60 p-8 text-center text-slate-400">No creator accounts yet</p>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+          <div className="sh-card sh-table-scroll">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                 <tr><th className="px-4 py-3">Creator</th><th className="px-4 py-3">Connected</th><th className="px-4 py-3">Posts</th><th className="px-4 py-3">Images</th><th className="px-4 py-3">Videos</th><th className="px-4 py-3">Published</th><th className="px-4 py-3">Est. cost</th><th className="px-4 py-3">Last AI use</th><th className="px-4 py-3" /></tr>
@@ -654,7 +653,7 @@ const SettingsTab = () => {
         </div>
         <label className="mt-3 block text-xs font-semibold text-slate-500">Features (one per line)
           <textarea rows={4} value={(s.enterprise?.features || []).join('\n')}
-            onChange={(e) => setS((prev) => ({ ...prev, enterprise: { ...prev.enterprise, features: e.target.value.split('\n') } }))} className={cn(inputCls, 'mt-1')} />
+            onChange={(e) => setS((prev) => ({ ...prev, enterprise: { ...prev.enterprise, features: e.target.value.split('\n') } }))} className={cn(inputCls, 'mt-1 h-auto')} />
         </label>
       </section>
 
@@ -669,11 +668,11 @@ const SettingsTab = () => {
 
       <section>
         <h3 className="mb-2 font-heading text-lg font-bold text-slate-900">Payment instructions (shown on the Credits page when Razorpay is not set up)</h3>
-        <textarea rows={3} value={s.paymentInstructions || ''} onChange={(e) => setS((prev) => ({ ...prev, paymentInstructions: e.target.value }))} className={inputCls} />
+        <textarea rows={3} value={s.paymentInstructions || ''} onChange={(e) => setS((prev) => ({ ...prev, paymentInstructions: e.target.value }))} className={cn(inputCls, 'h-auto')} />
       </section>
 
       <button type="button" onClick={save} disabled={saving}
-        className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-6 py-3 text-sm font-semibold text-white disabled:opacity-60">
+        className="w-full sm:w-auto justify-center inline-flex items-center gap-2 rounded-xl sh-btn-gradient px-6 h-12 text-sm font-semibold disabled:opacity-60">
         {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save plans & settings
       </button>
     </div>
@@ -681,7 +680,7 @@ const SettingsTab = () => {
 };
 
 // ── Page ─────────────────────────────────────────────────────────────────────
-const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['requests', 'Upgrade requests'], ['metatesters', 'Meta testers'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
+const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['requests', 'Upgrade requests'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
 
 const Admin = () => {
   const [tab, setTab] = useState('usage');
@@ -697,7 +696,8 @@ const Admin = () => {
 
   if (denied) {
     return (
-      <PageWrapper title="Admin">
+      <PageWrapper>
+        <PageHeader icon={ShieldCheck} title="Admin" subtitle="Usage, payments, users and plans" />
         <p className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-amber-800">{denied}</p>
       </PageWrapper>
     );
@@ -713,24 +713,22 @@ const Admin = () => {
 
   return (
     <PageWrapper>
-      <div className="mb-8 flex items-center gap-3">
-        <ShieldCheck className="w-8 h-8 text-indigo-600" />
-        <h1 className="text-3xl md:text-4xl font-heading font-bold text-slate-900">Admin</h1>
-      </div>
+      <PageHeader icon={ShieldCheck} title="Admin" subtitle="Usage, payments, users and plans" />
 
-      <div className="mb-8 grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+      <div className="mb-6 sm:mb-8 grid gap-3 sm:gap-4 grid-cols-1 min-[480px]:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         {cards.map(([label, value]) => (
-          <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5">
+          <div key={label} className="sh-card p-4 sm:p-5 min-w-0">
             <p className="text-sm font-medium text-slate-500">{label}</p>
-            <p className="mt-1 font-heading text-2xl font-bold text-slate-900">{value}</p>
+            <p className="mt-1 font-heading text-lg sm:text-xl font-bold text-slate-900 break-words">{value}</p>
           </div>
         ))}
       </div>
 
-      <div className="mb-6 flex flex-wrap gap-2 border-b border-slate-200">
+      {/* Tabs — scroll sideways on small screens instead of wrapping into many rows */}
+      <div role="tablist" aria-label="Admin sections" className="sh-hscroll mb-6 gap-1 border-b border-slate-200 -mx-[var(--sh-pad-x)] px-[var(--sh-pad-x)] md:mx-0 md:px-0">
         {TABS.map(([id, label]) => (
-          <button key={id} type="button" onClick={() => setTab(id)}
-            className={cn('-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold', tab === id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+            className={cn('-mb-px whitespace-nowrap border-b-2 px-3 sm:px-4 h-11 text-sm font-semibold transition-colors', tab === id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>
             {label}{id === 'requests' && overview?.pendingRequests ? ` (${overview.pendingRequests})` : ''}
           </button>
         ))}
@@ -741,7 +739,6 @@ const Admin = () => {
       {tab === 'creators' && <CreatorsTab />}
       {tab === 'payments' && <PaymentsTab />}
       {tab === 'requests' && <RequestsTab onChanged={loadOverview} />}
-      {tab === 'metatesters' && <MetaTestersTab />}
       {tab === 'users' && <UsersTab />}
       {tab === 'settings' && <SettingsTab />}
     </PageWrapper>

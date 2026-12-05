@@ -75,20 +75,20 @@ export const AIMediaGenerator = ({ open, onClose, onAdd, caption, format }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4" role="dialog" aria-modal="true">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+    <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-sm sm:p-4" role="dialog" aria-modal="true" aria-label="Generate with AI">
+      <div className="max-h-[92dvh] w-full sm:max-w-lg overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl bg-white shadow-pop pb-[env(safe-area-inset-bottom)]">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-4 sm:px-5 py-3 sm:py-4">
           <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-slate-900">
             <Sparkles className="w-5 h-5 text-indigo-500" /> Generate with AI
           </h3>
-          <button type="button" onClick={onClose} disabled={busy} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="w-10 h-10 -mr-2 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"><X className="w-5 h-5" /></button>
         </div>
 
-        <div className="space-y-4 p-5">
+        <div className="space-y-4 p-4 sm:p-5">
           <div className="grid grid-cols-2 gap-2">
             {[['image', 'Photo', ImageIcon, '1 image credit'], ['video', 'Video', Video, '1 video credit · 1–6 min']].map(([k, label, Icon, hint]) => (
               <button key={k} type="button" disabled={busy} onClick={() => switchKind(k)}
-                className={cn('flex flex-col items-center gap-1 rounded-xl border px-3 py-3 text-sm font-semibold',
+                className={cn('flex flex-col items-center gap-1 rounded-xl border px-2 sm:px-3 py-3 text-sm font-semibold text-center',
                   kind === k ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50')}>
                 <Icon className="w-5 h-5" /> {label}
                 <span className="text-[11px] font-medium text-slate-400">{hint}</span>
@@ -101,7 +101,7 @@ export const AIMediaGenerator = ({ open, onClose, onAdd, caption, format }) => {
             <div className="flex flex-wrap gap-2">
               {(kind === 'video' ? VIDEO_RATIOS : IMAGE_RATIOS).map(([r, label]) => (
                 <button key={r} type="button" disabled={busy} onClick={() => setRatio(r)}
-                  className={cn('rounded-full px-3 py-1.5 text-xs font-semibold', ratio === r ? 'bg-indigo-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50')}>
+                  className={cn('rounded-full px-3 h-9 text-xs font-semibold', ratio === r ? 'bg-indigo-600 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-50')}>
                   {label}
                 </button>
               ))}
@@ -109,11 +109,11 @@ export const AIMediaGenerator = ({ open, onClose, onAdd, caption, format }) => {
           </div>
 
           <div>
-            <div className="mb-1.5 flex items-center justify-between">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className="text-xs font-semibold text-slate-500">Describe the {kind}</p>
               <button type="button" onClick={writeFromCaption} disabled={writing || busy || !String(caption || '').trim()}
                 title={String(caption || '').trim() ? 'Write the description from your post text' : 'Write your post text first'}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-40">
+                className="inline-flex items-center gap-1 min-h-[2rem] text-xs font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-40">
                 {writing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />} Write it from my post
               </button>
             </div>
@@ -121,13 +121,13 @@ export const AIMediaGenerator = ({ open, onClose, onAdd, caption, format }) => {
               placeholder={kind === 'video'
                 ? 'e.g. Slow camera move around a steaming cup of masala chai on a rainy balcony, cosy evening light, soft rain sound'
                 : 'e.g. A bright Diwali flat-lay with diyas, marigolds and sweets on a wooden table, warm light, text "Happy Diwali"'}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15" />
           </div>
 
           {error && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
               <span className="flex-1">{error}</span>
-              {/credits/i.test(error) && <a href="/credits" className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white">Upgrade</a>}
+              {/credits/i.test(error) && <a href="/credits" className="sh-btn-gradient inline-flex items-center h-8 rounded-lg px-3 text-xs font-semibold">Upgrade</a>}
             </div>
           )}
 
@@ -138,14 +138,14 @@ export const AIMediaGenerator = ({ open, onClose, onAdd, caption, format }) => {
                   ? <video src={result.url} controls playsInline className="max-h-[360px] w-full" />
                   : <img src={result.url} alt="AI result" className="max-h-[360px] w-full object-contain" />}
               </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={add} className="flex-1 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700">Add to post</button>
-                <button type="button" onClick={generate} disabled={busy} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">Try again (1 more credit)</button>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button type="button" onClick={add} className="flex-1 rounded-xl bg-emerald-600 px-4 h-11 text-sm font-semibold text-white hover:bg-emerald-700">Add to post</button>
+                <button type="button" onClick={generate} disabled={busy} className="rounded-xl border border-slate-200 px-4 h-11 text-sm font-semibold text-slate-600 hover:bg-slate-50">Try again (1 more credit)</button>
               </div>
             </div>
           ) : (
             <button type="button" onClick={generate} disabled={busy || prompt.trim().length < 5}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">
+              className="sh-btn-gradient flex w-full items-center justify-center gap-2 rounded-xl px-4 min-h-[3rem] py-2.5 text-sm font-semibold text-center disabled:opacity-50">
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               {busy ? (kind === 'video' ? 'Creating your video… this can take a few minutes' : 'Creating your photo…') : `Generate ${kind === 'video' ? 'video' : 'photo'}`}
             </button>

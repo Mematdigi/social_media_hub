@@ -12,11 +12,6 @@ import { getPlatformConfig } from '../../utils/platformConfig';
 import { cn } from '../../lib/utils';
 import { accountsAPI } from '../../services/api';
 import { toast } from 'sonner';
-import { MetaBetaAccess } from './MetaBetaAccess'; // 🆕 Facebook/Instagram beta access
-
-// 🆕 Facebook Login for Business configuration (Meta App Dashboard → Facebook Login for Business → Configurations).
-// Sent instead of the scope list. Override with REACT_APP_FB_CONFIG_ID in frontend/.env; set it to empty to send scope again.
-const FB_CONFIG_ID = process.env.REACT_APP_FB_CONFIG_ID ?? '1149064554200015';
 
 const API_URL   = process.env.REACT_APP_BACKEND_URL;
 const TOKEN_KEY = 'socialhub_token';
@@ -89,7 +84,7 @@ export const PlatformCard = ({
       `https://www.facebook.com/v19.0/dialog/oauth?` +
       `client_id=${FACEBOOK_CLIENT_ID}` +
       `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-      (FB_CONFIG_ID ? `&config_id=${FB_CONFIG_ID}` : `&scope=${encodeURIComponent(SCOPE)}`) +  // 🆕 Facebook Login for Business
+      `&scope=${encodeURIComponent(SCOPE)}` +
       `&state=${encodeURIComponent(STATE)}` +
       `&response_type=code` +
       `&auth_type=rerequest`;
@@ -123,7 +118,7 @@ export const PlatformCard = ({
       `https://www.facebook.com/v19.0/dialog/oauth?` +
       `client_id=${FACEBOOK_CLIENT_ID}` +
       `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-      (FB_CONFIG_ID ? `&config_id=${FB_CONFIG_ID}` : `&scope=${encodeURIComponent(SCOPE)}`) +  // 🆕 Facebook Login for Business
+      `&scope=${encodeURIComponent(SCOPE)}` +
       `&state=${encodeURIComponent(STATE)}` +
       `&response_type=code` +
       `&auth_type=rerequest`;
@@ -267,13 +262,13 @@ export const PlatformCard = ({
         data-testid={`platform-card-${platform}`}
         whileHover={{ y: -4 }}
         className={cn(
-          'bg-white rounded-3xl border-2 p-5 transition-all duration-200 h-full flex flex-col',
+          'relative overflow-hidden bg-white rounded-[1.125rem] border p-5 transition-[box-shadow,border-color] duration-200 h-full flex flex-col',
           'shadow-card hover:shadow-card-hover',
           connected
-            ? 'border-green-200'
+            ? 'border-emerald-200/80 sh-card--accent'
             : oauthSupported
-            ? 'border-slate-100 hover:border-indigo-200'
-            : 'border-slate-100 opacity-60'
+            ? 'border-slate-200/80 hover:border-indigo-200'
+            : 'border-slate-200/80 bg-slate-50/70 opacity-70'
         )}
       >
         <div className="flex items-start justify-between mb-4">
@@ -288,7 +283,7 @@ export const PlatformCard = ({
           ) : null}
         </div>
 
-        <h3 className="font-heading font-bold text-slate-900 mb-1">
+        <h3 className="font-heading font-semibold text-[1.0625rem] text-slate-900 mb-1.5">
           {config.name}
         </h3>
 
@@ -298,7 +293,7 @@ export const PlatformCard = ({
               <img
                 src={account.profilePicture || account.avatarUrl}
                 alt={account.accountName || account.name}
-                className="w-6 h-6 rounded-full object-cover shrink-0"
+                className="w-6 h-6 rounded-full object-cover shrink-0 ring-2 ring-white shadow-sm"
                 onError={(e) => {
                   e.target.src = `https://api.dicebear.com/7.x/initials/svg?seed=${platform}`;
                 }}
@@ -308,34 +303,34 @@ export const PlatformCard = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-1 text-sm text-slate-500 mb-4">
-              <Users className="w-4 h-4 shrink-0" />
+            <div className="inline-flex items-center gap-1.5 self-start h-6 px-2 rounded-md bg-slate-50 ring-1 ring-inset ring-slate-200/80 text-xs font-medium text-slate-600 mb-3">
+              <Users className="w-3.5 h-3.5 shrink-0" />
               <span>{formatFollowers(account.followers)} followers</span>
             </div>
 
             <div className="flex-grow">
               {platform === 'facebook' && account.pages?.length > 0 && (
-                <div className="text-xs text-slate-400 mb-3">
+                <div className="text-xs text-slate-500 mb-3">
                   📄 {account.pages.length} page{account.pages.length > 1 ? 's' : ''} connected
                 </div>
               )}
               {platform === 'instagram' && account.igUsername && (
-                <div className="text-xs text-slate-400 mb-3 truncate">
+                <div className="text-xs text-slate-500 mb-3 truncate">
                   📷 @{account.igUsername}
                 </div>
               )}
               {platform === 'threads' && account.accountName && (
-                <div className="text-xs text-slate-400 mb-3 truncate">
+                <div className="text-xs text-slate-500 mb-3 truncate">
                   🧵 @{account.accountName}
                 </div>
               )}
               {(platform === 'twitter' || platform === 'x') && (account.username || account.accountName) && (
-                <div className="text-xs text-slate-400 mb-3 truncate">
+                <div className="text-xs text-slate-500 mb-3 truncate">
                   🐦 @{account.username || account.accountName}
                 </div>
               )}
               {platform === 'youtube' && (account.accountName || account.name) && (
-                <div className="text-xs text-slate-400 mb-3 truncate" title={account.accountName || account.name}>
+                <div className="text-xs text-slate-500 mb-3 truncate" title={account.accountName || account.name}>
                   📺 {account.accountName || account.name}
                 </div>
               )}
@@ -345,20 +340,17 @@ export const PlatformCard = ({
               data-testid={`disconnect-${platform}`}
               variant="outline"
               size="sm"
-              className="w-full mt-auto rounded-full hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition-colors"
+              className="w-full mt-auto hover:bg-red-50 hover:text-red-600 hover:border-red-200"
               onClick={() => setShowDisconnectDialog(true)}
             >
-              <X className="w-4 h-4 mr-2" />
+              <X className="w-4 h-4" />
               Disconnect
             </Button>
           </div>
         ) : oauthSupported ? (
           <div className="mt-auto pt-4">
-            {(platform === 'facebook' || platform === 'instagram') && (
-              <MetaBetaAccess platformName={config.name} />
-            )}
             {connectError && (
-              <div className="flex items-start gap-1 text-xs text-red-500 mb-2 bg-red-50 p-2 rounded-md">
+              <div className="flex items-start gap-1.5 text-xs font-medium text-red-700 mb-2 bg-red-50 ring-1 ring-inset ring-red-100 p-2 rounded-lg">
                 <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" />
                 <span className="leading-tight">{connectError}</span>
               </div>
@@ -367,13 +359,13 @@ export const PlatformCard = ({
               type="button"
               data-testid={`connect-${platform}`}
               disabled={connecting}
-              className="w-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white shadow-button disabled:opacity-60"
+              className="w-full disabled:opacity-60"
               onClick={handleConnect}
             >
               {connecting ? (
-                <><Loader2 className="w-4 h-4 mr-2 animate-spin" />Connecting...</>
+                <><Loader2 className="w-4 h-4 animate-spin" />Connecting...</>
               ) : (
-                <><ExternalLink className="w-4 h-4 mr-2" />Connect</>
+                <><ExternalLink className="w-4 h-4" />Connect</>
               )}
             </Button>
           </div>
@@ -387,9 +379,9 @@ export const PlatformCard = ({
       </motion.div>
 
       <AlertDialog open={showDisconnectDialog} onOpenChange={setShowDisconnectDialog}>
-        <AlertDialogContent className="rounded-3xl">
+        <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-heading">
+            <AlertDialogTitle>
               Disconnect {account?.accountName || config.name}?
             </AlertDialogTitle>
             <AlertDialogDescription>
@@ -397,11 +389,11 @@ export const PlatformCard = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={handleDisconnect}
               disabled={disconnecting}
-              className="rounded-full bg-red-500 hover:bg-red-600 text-white"
+              className="sh-no-grad bg-red-600 hover:bg-red-700 text-white shadow-sm"
             >
               {disconnecting ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Disconnecting...</> : 'Disconnect'}
             </AlertDialogAction>

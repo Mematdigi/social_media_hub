@@ -73,14 +73,14 @@ const formatDateTimeLocal = (dateString) => {
 };
 
 const SectionCard = ({ title, icon: Icon, children, subtitle }) => (
-  <div className="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-5">
-    <div className="flex items-center gap-3 border-b border-slate-100 pb-5 mb-2">
-      <div className="w-10 h-10 rounded-xl bg-indigo-50/80 flex items-center justify-center border border-indigo-100/50">
-        <Icon className="w-5 h-5 text-indigo-600" />
+  <div className="sh-card p-5 sm:p-7 space-y-5">
+    <div className="flex items-center gap-3 -mx-5 sm:-mx-7 -mt-5 sm:-mt-7 px-5 sm:px-7 py-4 mb-1 border-b border-slate-100 rounded-t-[1.125rem] bg-gradient-to-r from-indigo-50/60 via-white to-white">
+      <div className="sh-page-icon !w-10 !h-10 !rounded-xl">
+        <Icon className="!w-[18px] !h-[18px] text-white" />
       </div>
       <div>
-        <h3 className="text-base font-bold text-slate-800">{title}</h3>
-        {subtitle && <p className="text-xs text-slate-500 font-medium">{subtitle}</p>}
+        <h3 className="font-heading text-base font-semibold text-slate-900">{title}</h3>
+        {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
       </div>
     </div>
     {children}
@@ -651,7 +651,7 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
             type="button"
             onClick={() => setAiMediaOpen(true)}
             disabled={uploading}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-60"
+            className="sh-btn-gradient w-full sm:w-auto justify-center inline-flex items-center gap-2 rounded-xl px-5 h-11 text-sm font-semibold disabled:opacity-60"
           >
             <Sparkles className="w-4 h-4" /> Generate photo or video with AI
           </button>
@@ -903,7 +903,7 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
             exit={{ opacity: 0, height: 0 }}
             className="overflow-hidden"
           >
-            <div className="bg-gradient-to-b from-red-50/50 to-white rounded-3xl p-6 md:p-8 shadow-sm space-y-6 border border-red-100 mt-2">
+            <div className="bg-gradient-to-b from-red-50/50 to-white rounded-[1.125rem] p-6 md:p-8 shadow-sm space-y-6 border border-red-100 mt-2">
               <div className="flex items-center gap-3 mb-2 border-b border-red-100/60 pb-5">
                 <div className="w-10 h-10 rounded-xl bg-red-600 flex items-center justify-center shadow-md shadow-red-500/20">
                   <Youtube className="w-5 h-5 text-white" />
@@ -1091,11 +1091,11 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
       </SectionCard>
 
       {/* ── Submit Button ─────────────────────────────────────────────────── */}
-      <div className="pt-4">
+      <div className="sh-sticky-bottom pt-2">
         <Button
           type="submit"
           disabled={loading || uploading || isSubmitting}
-          className="w-full rounded-2xl bg-slate-900 hover:bg-slate-800 text-white py-6 shadow-xl shadow-slate-900/20 font-bold text-base transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3"
+          className="w-full h-14 rounded-2xl text-base font-semibold disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3 ring-4 ring-white/70"
         >
           {loading || isSubmitting ? (
             <Loader2 className="w-5 h-5 animate-spin" />

@@ -1,26 +1,18 @@
-import React from 'react';
+import React, { Suspense, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { Toaster } from 'sonner';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AccountsProvider } from './context/AccountsContext';
 import './App.css';
 
-// Pages
-import Login from './pages/Login';
-import Register from './pages/Register';
-import Dashboard from './pages/Dashboard';
-import Accounts from './pages/Accounts';
-import Posts from './pages/Posts';
-import AddPost from './pages/AddPost';
-import EditPost from './pages/EditPost';
-import Scheduler from './pages/Scheduler';
-import Inbox from './pages/Inbox';
-import Analytics from './pages/Analytics';
-import AIAgent from './pages/AIAgent'; // 🆕 AI Agent
-import Credits from './pages/Credits'; // 🆕 AI credits & plans
-import Admin from './pages/Admin';     // 🆕 Admin (ADMIN_EMAILS only)
-import PrivacyPolicy from './pages/PrivacyPolicy';
-import TermsAndConditions from './pages/TermsCondition';
+import { RouteFallback } from './components/common/RouteFallback';
+
+// Pages — each one is loaded on demand (see routes/lazyPages.js)
+import {
+  Login, Register, Dashboard, Accounts, Posts, AddPost, EditPost, Scheduler,
+  Inbox, Analytics, AIAgent, Credits, Admin, PrivacyPolicy, TermsAndConditions, preloadAppPages,
+} from './routes/lazyPages';
 // import Home from './pages/Home';
 
 // Protected Route Component
@@ -39,7 +31,7 @@ const ProtectedRoute = ({ children }) => {
     return <Navigate to="/login" replace />;
   }
 
-  return children;
+  return <Suspense fallback={<RouteFallback />}>{children}</Suspense>;
 };
 
 // Public Route Component
@@ -58,7 +50,14 @@ const PublicRoute = ({ children }) => {
     return <Navigate to="/dashboard" replace />;
   }
 
-  return children;
+  return <Suspense fallback={<RouteFallback withShell={false} />}>{children}</Suspense>;
+};
+
+// Warm the other app pages once the user is signed in and the browser is idle
+const PreloadWhenSignedIn = () => {
+  const { isAuthenticated } = useAuth();
+  useEffect(() => { if (isAuthenticated) preloadAppPages(); }, [isAuthenticated]);
+  return null;
 };
 
 function AppRoutes() {
@@ -96,7 +95,10 @@ function App() {
     <BrowserRouter>
       <AuthProvider>
         <AccountsProvider>
-          <AppRoutes />
+          <MotionConfig reducedMotion="user">
+            <AppRoutes />
+          </MotionConfig>
+          <PreloadWhenSignedIn />
           <Toaster
             position="top-right"
             toastOptions={{

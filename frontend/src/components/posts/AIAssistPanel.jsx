@@ -12,7 +12,7 @@ export const AIAssistPanel = ({ region, niche, onPrefsChange, onWriteFromIdea, d
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <div className="bg-white rounded-3xl border border-orange-100 shadow-sm overflow-hidden">
+    <div className="bg-white rounded-[1.125rem] border border-orange-100 shadow-sm overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
