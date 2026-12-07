@@ -17,7 +17,7 @@ const analyticsSchema = new mongoose.Schema({
   shares: { type: Number, default: 0 },
   clicks: { type: Number, default: 0 },
   profileViews: { type: Number, default: 0 },
-  postsCount: { type: Number, default:0},
+  postsCount: { type: Number, default: 0 },
   totalViews: { type: Number, default: 0 },      // 🆕 YouTube lifetime channel views at that day's sync
   source: { type: String, default: 'api' }       // 🆕 'api' = real platform data (old random rows have no source)
 });

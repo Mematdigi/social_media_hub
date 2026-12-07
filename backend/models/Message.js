@@ -18,12 +18,6 @@ const messageSchema = new mongoose.Schema({
   isReplied: { type: Boolean, default: false },
   receivedAt: { type: Date, default: Date.now },
   repliedAt: { type: Date },
-  replyContent: { type: String },
-  // 🆕 real inbox
-  permalink: { type: String, default: null },   // open the comment / post on the platform
-  pageId:    { type: String, default: null },   // Facebook Page that received the comment
-  pageName:  { type: String, default: null },
-  source:    { type: String, default: null },    // 'api' = real platform data (old demo messages have none)=
   replyContent: { type: String }
 });
 

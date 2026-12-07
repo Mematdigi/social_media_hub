@@ -32,12 +32,7 @@ const socialAccountSchema = new mongoose.Schema({
     message:  { type: String, default: '' },
     syncedAt: { type: Date,   default: null },
   },
-  // 🆕 Last inbox sync for this account
-  inboxSync: {
-    status:   { type: String, default: null },
-    message:  { type: String, default: '' },
-    syncedAt: { type: Date,   default: null },
-  },
+  
   // ── NEW: Facebook Pages this account manages ──────────────
   pages: [{
     pageId:          { type: String, required: true },  // e.g. "364011614307982"
