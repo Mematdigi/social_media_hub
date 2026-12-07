@@ -8,7 +8,6 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { toast } from 'sonner';
 import OtpVerification from '../components/auth/OtpVerification';
-
 export default function Register() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -20,7 +19,7 @@ export default function Register() {
   
   const { register, verifyOtp, resendOtp } = useAuth();
   const navigate = useNavigate();
-
+ 
   const validate = () => {
     const newErrors = {};
     if (!name) newErrors.name = 'Name is required';
@@ -31,11 +30,11 @@ export default function Register() {
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
-
+ 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validate()) return;
-
+ 
     setLoading(true);
     try {
       const result = await register(name.trim(), email.trim(), password);
@@ -54,14 +53,12 @@ export default function Register() {
       setLoading(false);
     }
   };
-
   // 🆕 Step 2: check the emailed code
   const handleVerify = async (code, rememberDevice) => {
     await verifyOtp({ challengeId: challenge.challengeId, code, rememberDevice, email: challenge.loginEmail });
     toast.success('Account created successfully!');
     navigate('/dashboard');
   };
-
   return (
     <div className="min-h-screen min-h-[100dvh] flex sh-app-bg">
       {/* Left side - Image */}
@@ -94,7 +91,7 @@ export default function Register() {
           </motion.div>
         </div>
       </div>
-
+ 
       {/* Right side - Form */}
       <div className="relative flex-1 flex items-center justify-center px-5 py-10 sm:p-10 overflow-hidden">
         <span className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full [background:radial-gradient(closest-side,rgb(192 132 252/0.32),transparent)]" />
@@ -111,9 +108,8 @@ export default function Register() {
             </div>
             <span className="font-heading font-bold text-2xl tracking-tight text-slate-900">SocialHub</span>
           </div>
-
+ 
           <div className="sh-card p-6 sm:p-8 shadow-pop">
-
           {challenge ? (
             <OtpVerification
               key={challenge.challengeId}
@@ -133,7 +129,7 @@ export default function Register() {
           <p className="text-slate-500 mb-7">
             Get started with your free account
           </p>
-
+ 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="space-y-2">
               <Label htmlFor="name">Full Name</Label>
@@ -152,7 +148,7 @@ export default function Register() {
                 <span className="block text-[0.8125rem] font-medium text-red-600">{errors.name}</span>
               )}
             </div>
-
+ 
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <Input
@@ -170,7 +166,7 @@ export default function Register() {
                 <span className="block text-[0.8125rem] font-medium text-red-600">{errors.email}</span>
               )}
             </div>
-
+ 
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
               <div className="relative">
@@ -197,13 +193,13 @@ export default function Register() {
                 <span className="block text-[0.8125rem] font-medium text-red-600">{errors.password}</span>
               )}
             </div>
-
+ 
             {errors.form && (
               <div className="sh-callout bg-red-50 border-red-200">
                 <p className="text-red-700">{errors.form}</p>
               </div>
             )}
-
+ 
             <Button
               type="submit"
               data-testid="register-submit"
@@ -223,7 +219,7 @@ export default function Register() {
           </>
           )}
           </div>
-
+ 
           <p className="mt-6 text-center text-sm text-slate-500">
             Already have an account?{' '}
             <Link
