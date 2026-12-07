@@ -7,6 +7,7 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true },
   avatar: { type: String, default: '' },
   role: { type: String, enum: ['admin', 'editor', 'viewer'], default: 'admin' },
+
   createdAt: { type: Date, default: Date.now },
 
   // 🆕 Two-step verification
@@ -22,6 +23,7 @@ const userSchema = new mongoose.Schema({
     expiresAt:  { type: Date,   required: true },
   }],
   lastLoginAt: { type: Date, default: null },
+  createdAt: { type: Date, default: Date.now }
 });
 
 module.exports = mongoose.model('User', userSchema);

@@ -18,16 +18,7 @@ const messageSchema = new mongoose.Schema({
   isReplied: { type: Boolean, default: false },
   receivedAt: { type: Date, default: Date.now },
   repliedAt: { type: Date },
-<<<<<<< HEAD
-  replyContent: { type: String },
-  // 🆕 real inbox
-  permalink: { type: String, default: null },   // open the comment / post on the platform
-  pageId:    { type: String, default: null },   // Facebook Page that received the comment
-  pageName:  { type: String, default: null },
-  source:    { type: String, default: null }    // 'api' = real platform data (old demo messages have none)
-=======
   replyContent: { type: String }
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 });
 
 messageSchema.index({ userId: 1, isRead: 1, receivedAt: -1 });
