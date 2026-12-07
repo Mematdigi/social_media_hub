@@ -2,8 +2,12 @@
 // Anyone can delete their SocialHub account here by signing in with their email and password.
 import React, { useState } from 'react';
 import { Sparkles, Trash2, CheckCircle2 } from 'lucide-react';
+<<<<<<< HEAD
 import { authAPI, deviceTokenStore } from '../services/api';
 import OtpVerification from '../components/auth/OtpVerification';
+=======
+import { authAPI } from '../services/api';
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import api from '../services/api';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -25,6 +29,7 @@ export default function DeleteAccount() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
+<<<<<<< HEAD
   const [challenge, setChallenge] = useState(null); // 🆕 code step when two-step verification is on
 
   const deleteWithToken = async (token) => {
@@ -40,6 +45,8 @@ export default function DeleteAccount() {
     const { data } = await authAPI.verifyOtp({ challengeId: challenge.challengeId, code });
     await deleteWithToken(data.token);
   };
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
   const submit = async (e) => {
     e.preventDefault();
@@ -49,10 +56,18 @@ export default function DeleteAccount() {
 
     setLoading(true);
     try {
+<<<<<<< HEAD
       const cleanEmail = email.trim().toLowerCase();
       const { data } = await authAPI.login({ email: cleanEmail, password, deviceToken: deviceTokenStore.get(cleanEmail) });
       if (data?.otpRequired) { setChallenge(data); return; } // 🆕 confirm with the emailed code first
       await deleteWithToken(data.token);
+=======
+      const { data } = await authAPI.login({ email: email.trim().toLowerCase(), password });
+      await api.post('/auth/delete-account', { password }, { headers: { Authorization: `Bearer ${data.token}` } });
+      localStorage.removeItem('socialhub_token');
+      localStorage.removeItem('socialhub_user_id');
+      setDone(true);
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     } catch (err) {
       setError(err.response?.data?.detail || 'Could not delete the account. Please try again.');
     } finally {
@@ -76,6 +91,7 @@ export default function DeleteAccount() {
             <h1 className="mt-3 font-heading text-2xl font-bold text-slate-900">Your account has been deleted</h1>
             <p className="mt-2 text-slate-600">Your SocialHub account and the data stored with it have been permanently removed.</p>
           </div>
+<<<<<<< HEAD
         ) : challenge ? (
           <div className="sh-card p-5 sm:p-8">
             <OtpVerification
@@ -89,6 +105,8 @@ export default function DeleteAccount() {
               onBack={() => setChallenge(null)}
             />
           </div>
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
         ) : (
           <div className="sh-card p-5 sm:p-8">
             <h1 className="font-heading text-xl sm:text-2xl font-bold text-slate-900">Delete your SocialHub account</h1>

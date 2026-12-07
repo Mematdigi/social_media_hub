@@ -11,9 +11,13 @@ import { toast } from 'sonner';
 import {
   Bot, Send, Paperclip, X, Plus, Trash2, Loader2, Image as ImageIcon, Video,
   Check, AlertTriangle, Clock, ExternalLink, History, Sparkles, CalendarClock,
+<<<<<<< HEAD
   Play, LayoutGrid, PenSquare, Lightbulb, CalendarDays, ArrowRight, MessageSquare, BarChart3, Wand2,
 } from 'lucide-react';
 import { AgentHeroArt } from '../components/agent/AgentHeroArt';
+=======
+} from 'lucide-react';
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { useViewport } from '../components/layout/useShellData';
 import { PlatformIcon } from '../components/accounts/PlatformIcon';
@@ -21,6 +25,7 @@ import { useAccounts } from '../context/AccountsContext';
 import { agentAPI, accountsAPI } from '../services/api';
 import { cn } from '../lib/utils';
 
+<<<<<<< HEAD
 // 🆕 Welcome-screen suggestions. `prompt` is what is sent; `upload` asks for a file first.
 const SUGGESTIONS = [
   { cat: 'post', icon: PenSquare, tint: 'text-violet-600 bg-violet-50 ring-violet-100', label: 'Create a Diwali post for Instagram and Facebook',
@@ -74,6 +79,16 @@ const chatTime = (iso) => {
   return `${format(d, 'MMM d')}, ${time}`;
 };
 
+=======
+const STARTERS = [
+  'Create a Diwali post for Instagram and Facebook with an image, and schedule it for the best time',
+  'Make a short vertical AI video reel for my new product launch',
+  'What’s trending in India today that my brand could post about?',
+  'Enhance the photo I upload and write a caption for it',
+  'Turn my video into a YouTube upload with a title, description and tags',
+];
+
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 const isVideoUrl = (url = '') => /\.(mp4|mov|avi|mkv|webm|ogg)(\?|$)/i.test(url);
 const toLocalInput = (date) => format(date, "yyyy-MM-dd'T'HH:mm");
 const nextFullHour = () => {
@@ -575,9 +590,12 @@ export default function AIAgent() {
   const [uploading, setUploading] = useState(null);   // progress %
   const [busy, setBusy] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+<<<<<<< HEAD
   const [category, setCategory] = useState('all');      // 🆕 welcome-screen filter
   const [showAllChats, setShowAllChats] = useState(false);
   const [howOpen, setHowOpen] = useState(false);         // 🆕 "How it Works" dialog
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   const scrollRef = useRef(null);
   const fileRef = useRef(null);
   const inputRef = useRef(null);
@@ -599,10 +617,14 @@ export default function AIAgent() {
   // Keep the newest message in view
   useEffect(() => {
     const el = scrollRef.current;
+<<<<<<< HEAD
     if (!el) return;
     // Welcome screen: start at the top. Conversation: keep the newest message in view.
     if (!session?.display?.length) el.scrollTo({ top: 0 });
     else el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+=======
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   }, [session?.display?.length, busy]);
 
   const openSession = async (id) => {
@@ -725,6 +747,7 @@ export default function AIAgent() {
   const compactPlaceholder = useViewport() !== 'desktop';
   const notReady = status && !status.configured;
 
+<<<<<<< HEAD
   // 🆕 Close "How it Works" with Escape
   useEffect(() => {
     if (!howOpen) return undefined;
@@ -750,11 +773,17 @@ export default function AIAgent() {
   return (
     <PageWrapper fill>
       <div className="relative flex-1 min-h-0 flex gap-4 xl:gap-5">
+=======
+  return (
+    <PageWrapper fill>
+      <div className="relative flex-1 min-h-0 flex gap-4 lg:gap-5">
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
         {/* Backdrop for the chat-history drawer (below lg) */}
         {showHistory && (
           <div
             aria-hidden="true"
             onClick={() => setShowHistory(false)}
+<<<<<<< HEAD
             className="absolute inset-0 z-10 rounded-[1.25rem] bg-slate-950/30 xl:hidden"
           />
         )}
@@ -776,16 +805,42 @@ export default function AIAgent() {
               className="sh-btn-gradient shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               <Plus className="w-4 h-4" /> New Chat
+=======
+            className="absolute inset-0 z-10 rounded-[1.125rem] bg-slate-950/30 lg:hidden"
+          />
+        )}
+        {/* ── Chat history ── */}
+        <aside
+          aria-label="Chat history"
+          className={cn(
+            'w-[min(18rem,85%)] lg:w-64 xl:w-72 shrink-0 flex-col sh-card overflow-hidden',
+            showHistory ? 'flex absolute inset-y-0 left-0 z-20 shadow-pop lg:static lg:shadow-card' : 'hidden lg:flex'
+          )}
+        >
+          <div className="p-3 border-b border-slate-100 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={newChat}
+              className="sh-btn-gradient w-full inline-flex items-center justify-center gap-2 rounded-xl h-10 px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              <Plus className="w-4 h-4" /> New chat
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
             </button>
             <button
               type="button"
               onClick={() => setShowHistory(false)}
+<<<<<<< HEAD
               className="xl:hidden shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
               aria-label="Close recent chats"
+=======
+              className="lg:hidden shrink-0 w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              aria-label="Close chat history"
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
             >
               <X className="w-4 h-4" />
             </button>
           </div>
+<<<<<<< HEAD
 
           <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 pb-2 space-y-1" aria-label="Previous chats">
             {sessions.length === 0 && (
@@ -859,10 +914,50 @@ export default function AIAgent() {
               onClick={() => setShowHistory((v) => !v)}
               className="xl:hidden w-10 h-10 -ml-1 inline-flex items-center justify-center shrink-0 rounded-xl text-slate-600 bg-white/80 ring-1 ring-slate-200 hover:bg-white"
               aria-label="Show recent chats"
+=======
+          <nav className="flex-1 overflow-y-auto p-2 space-y-0.5" aria-label="Previous chats">
+            {sessions.length > 0 && <p className="sh-eyebrow px-3 pt-2 pb-1.5">Recent chats</p>}
+            {sessions.length === 0 && <p className="px-3 py-4 text-sm text-slate-400">Your chats will appear here.</p>}
+            {sessions.map(s => (
+              <div
+                key={s.id}
+                className={cn('group flex items-center rounded-xl transition-colors', session?.id === s.id ? '[background:var(--grad-soft)] ring-1 ring-inset ring-indigo-100' : 'hover:bg-slate-50')}
+              >
+                <button
+                  type="button"
+                  onClick={() => { openSession(s.id); setShowHistory(false); }}
+                  className="flex-1 min-w-0 text-left px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-xl"
+                >
+                  <span className={cn('block text-sm truncate', session?.id === s.id ? 'text-indigo-700 font-medium' : 'text-slate-700')}>{s.title}</span>
+                  <span className="block text-xs text-slate-400">{format(new Date(s.updatedAt), 'd MMM, h:mm a')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteSession(s.id)}
+                  className="p-2 mr-1 rounded-lg text-slate-400 lg:text-slate-300 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 hover:text-red-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  aria-label={`Delete chat ${s.title}`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </nav>
+        </aside>
+
+        {/* ── Conversation ── */}
+        <section className="flex-1 min-w-0 flex flex-col sh-card overflow-hidden">
+          <header className="flex items-center gap-2.5 sm:gap-3 px-3 sm:px-5 h-14 sm:h-16 shrink-0 border-b border-slate-100 bg-gradient-to-r from-indigo-50/50 via-white to-pink-50/30">
+            <button
+              type="button"
+              onClick={() => setShowHistory(v => !v)}
+              className="lg:hidden w-10 h-10 -ml-1 inline-flex items-center justify-center shrink-0 rounded-lg text-slate-500 hover:bg-slate-100"
+              aria-label="Show previous chats"
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
               aria-expanded={showHistory}
             >
               <History className="w-5 h-5" />
             </button>
+<<<<<<< HEAD
             <div className="relative shrink-0 w-11 h-11 sm:w-14 sm:h-14 rounded-2xl sh-grad-logo shadow-button inline-flex items-center justify-center text-white max-[374px]:hidden">
               <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
               {status?.configured && <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white" />}
@@ -898,10 +993,34 @@ export default function AIAgent() {
           )}
           {status?.configured && status.images && !status.images.configured && display.length === 0 && (
             <div className="relative mx-3 sm:mx-6 mb-2 flex items-start gap-2 rounded-xl border border-slate-200 bg-white/80 px-4 py-2.5 text-sm text-slate-600">
+=======
+            <div className="sh-logo-mark relative max-[374px]:hidden">
+              <Bot />
+              <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h1 className="font-heading font-bold text-slate-900 leading-tight">AI Agent</h1>
+              <p className="text-xs text-slate-400 truncate">
+                {status?.configured
+                  ? `Writes, designs, enhances, posts and schedules for you · ${status.model}`
+                  : 'Writes, designs, enhances, posts and schedules for you'}
+              </p>
+            </div>
+          </header>
+
+          {notReady && (
+            <div className="mx-3 sm:mx-5 mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" /> {status.reason}
+            </div>
+          )}
+          {status?.configured && status.images && !status.images.configured && (
+            <div className="mx-3 sm:mx-5 mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
               <ImageIcon className="w-4 h-4 mt-0.5 shrink-0" /> Image generation is off. {status.images.reason}
             </div>
           )}
 
+<<<<<<< HEAD
           <div ref={scrollRef} className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-6 pb-4 space-y-5">
             {display.length === 0 ? (
               <div className="max-w-5xl mx-auto pt-1 sm:pt-2">
@@ -964,11 +1083,32 @@ export default function AIAgent() {
                       <span className="w-8 h-8 shrink-0 rounded-full bg-indigo-50 text-indigo-600 inline-flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-colors">
                         <ArrowRight className="w-4 h-4" />
                       </span>
+=======
+          <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 sm:px-6 py-5 sm:py-6 space-y-5 bg-[radial-gradient(60%_40%_at_50%_0%,rgb(var(--brand-50)),transparent)]">
+            {display.length === 0 ? (
+              <div className="min-h-full flex flex-col items-center justify-center text-center max-w-2xl mx-auto py-4">
+                <div className="sh-logo-mark sh-logo-mark--lg !w-14 !h-14 !rounded-2xl mb-5"><Sparkles /></div>
+                <h2 className="font-heading text-[1.375rem] sm:text-2xl md:text-3xl font-bold text-slate-900">What should we <span className="sh-text-grad">post today?</span></h2>
+                <p className="mt-2 text-sm sm:text-base text-slate-500">
+                  Describe the post, attach photos or videos, and say where and when. You’ll pick the channels and approve every post before it goes out.
+                </p>
+                <div className="mt-6 sm:mt-7 grid sm:grid-cols-2 gap-2.5 sm:gap-3 w-full">
+                  {STARTERS.map(text => (
+                    <button
+                      key={text}
+                      type="button"
+                      disabled={busy || notReady}
+                      onClick={() => (text.startsWith('Enhance') || text.startsWith('Turn my video') ? (setDraft(text), fileRef.current?.click()) : send(text))}
+                      className="group text-left rounded-xl border border-slate-200 bg-white px-4 py-3.5 text-sm text-slate-700 shadow-card hover:border-indigo-200 hover:shadow-card-hover hover:-translate-y-0.5 transition-all disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                    >
+                      <Sparkles className="inline w-3.5 h-3.5 mr-1.5 -mt-0.5 text-purple-500" />{text}
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                     </button>
                   ))}
                 </div>
               </div>
             ) : (
+<<<<<<< HEAD
               <div className="max-w-4xl mx-auto space-y-5 pt-1">
                 {display.map((item) => (
                   <ChatItem key={item.id} item={item} accounts={activeAccounts} onConfirm={confirm} busy={busy} />
@@ -978,6 +1118,15 @@ export default function AIAgent() {
 
             {busy && (
               <div className="max-w-4xl mx-auto flex items-center gap-3 pl-1 text-sm text-slate-500" aria-live="polite">
+=======
+              display.map(item => (
+                <ChatItem key={item.id} item={item} accounts={activeAccounts} onConfirm={confirm} busy={busy} />
+              ))
+            )}
+
+            {busy && (
+              <div className="flex items-center gap-3 pl-1 text-sm text-slate-500" aria-live="polite">
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                 <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
                 Working on it. Designing images or publishing can take a minute.
               </div>
@@ -985,6 +1134,7 @@ export default function AIAgent() {
           </div>
 
           {/* ── Composer ── */}
+<<<<<<< HEAD
           <div className="relative shrink-0 px-2.5 sm:px-6 pb-2.5 sm:pb-5 pt-2">
             <div className="max-w-5xl mx-auto rounded-[1.25rem] bg-white/95 ring-1 ring-slate-200/80 shadow-[0_10px_30px_-18px_rgb(76_29_149/0.45)] p-2 sm:p-2.5 transition-shadow focus-within:ring-indigo-300 focus-within:shadow-[0_0_0_4px_rgb(99_102_241/0.12)]">
               {(attachments.length > 0 || uploading !== null) && (
@@ -1116,6 +1266,79 @@ export default function AIAgent() {
           </div>
         </div>
       )}
+=======
+          <div className="shrink-0 border-t border-slate-100 p-2.5 sm:p-4 bg-white">
+            {(attachments.length > 0 || uploading !== null) && (
+              <div className="flex gap-2 mb-3 flex-wrap">
+                {attachments.map(a => (
+                  <div key={a.url} className="relative">
+                    {a.kind === 'image'
+                      ? <img src={a.preview || a.url} alt={a.name} className="w-16 h-16 rounded-xl object-cover border border-slate-200" />
+                      : (
+                        <div className="w-16 h-16 rounded-xl bg-slate-900 flex flex-col items-center justify-center text-white">
+                          <Video className="w-5 h-5" />
+                          <span className="text-[10px] mt-1 px-1 truncate max-w-full">{a.name}</span>
+                        </div>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => setAttachments(prev => prev.filter(x => x.url !== a.url))}
+                      className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-red-600"
+                      aria-label={`Remove ${a.name}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+                {uploading !== null && (
+                  <div className="w-16 h-16 rounded-xl border border-dashed border-slate-300 flex flex-col items-center justify-center text-xs text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin mb-1" /> {uploading}%
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-2 shadow-sm transition-all focus-within:border-indigo-400 focus-within:ring-4 focus-within:ring-indigo-500/15 focus-within:bg-white">
+              <input ref={fileRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleFiles} />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={busy || uploading !== null}
+                className="shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                aria-label="Attach photos or videos"
+              >
+                <Paperclip className="w-5 h-5" />
+              </button>
+              <textarea
+                ref={inputRef}
+                value={draft}
+                onChange={e => setDraft(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+                }}
+                rows={Math.min(6, Math.max(1, draft.split('\n').length))}
+                placeholder={notReady ? 'The AI Agent is not set up yet' : compactPlaceholder ? 'Message the AI Agent…' : 'e.g. Post this photo on Instagram tomorrow at 7 PM with a festive caption'}
+                disabled={notReady}
+                className="sh-placeholder-1line flex-1 min-w-0 max-h-40 resize-none bg-transparent px-1 py-2.5 text-[15px] text-slate-800 placeholder:text-slate-400 focus:outline-none"
+                aria-label="Message the AI Agent"
+              />
+              <button
+                type="button"
+                onClick={() => send()}
+                disabled={busy || notReady || uploading !== null || (!draft.trim() && !attachments.length)}
+                className="sh-btn-gradient shrink-0 w-11 h-11 inline-flex items-center justify-center rounded-xl disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-500"
+                aria-label="Send"
+              >
+                {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
+              </button>
+            </div>
+            <p className="mt-2 flex items-start sm:items-center gap-1.5 text-[11px] sm:text-xs text-slate-400">
+              <Clock className="w-3.5 h-3.5 shrink-0 mt-px sm:mt-0" /> Times are in IST. Nothing is posted until you press Post now or Schedule.
+            </p>
+          </div>
+        </section>
+      </div>
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     </PageWrapper>
   );
 }

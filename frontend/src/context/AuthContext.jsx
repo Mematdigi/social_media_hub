@@ -1,5 +1,9 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+<<<<<<< HEAD
 import { authAPI, deviceTokenStore } from '../services/api';
+=======
+import { authAPI } from '../services/api';
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
 const AuthContext = createContext(null);
 
@@ -31,12 +35,20 @@ export const AuthProvider = ({ children }) => {
     fetchUser();
   }, [fetchUser]);
 
+<<<<<<< HEAD
   // Save the session once the server hands us a token
   const startSession = (newToken, userData) => {
+=======
+  const login = async (email, password) => {
+    const response = await authAPI.login({ email, password });
+    const { token: newToken, user: userData } = response.data;
+    
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     localStorage.setItem('socialhub_token', newToken);
     localStorage.setItem('socialhub_user_id', userData.id);
     setToken(newToken);
     setUser(userData);
+<<<<<<< HEAD
     return userData;
   };
 
@@ -63,6 +75,24 @@ export const AuthProvider = ({ children }) => {
 
   const resendOtp = async (challengeId) => (await authAPI.resendOtp(challengeId)).data;
 
+=======
+    
+    return userData;
+  };
+
+  const register = async (name, email, password) => {
+    const response = await authAPI.register({ name, email, password });
+    const { token: newToken, user: userData } = response.data;
+    
+    localStorage.setItem('socialhub_token', newToken);
+    localStorage.setItem('socialhub_user_id', userData.id);
+    setToken(newToken);
+    setUser(userData);
+    
+    return userData;
+  };
+
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   const logout = () => {
     localStorage.removeItem('socialhub_token');
     localStorage.removeItem('socialhub_user_id');
@@ -77,8 +107,11 @@ export const AuthProvider = ({ children }) => {
       loading,
       login,
       register,
+<<<<<<< HEAD
       verifyOtp,
       resendOtp,
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       logout,
       isAuthenticated: !!user,
     }}>

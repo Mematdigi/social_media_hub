@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+<<<<<<< HEAD
+=======
+import Calendar from 'react-calendar';
+import 'react-calendar/dist/Calendar.css';
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import { Calendar as CalendarIcon, List, Plus, Clock } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -10,6 +15,7 @@ import { Button } from '../components/ui/button';
 import { schedulerAPI, postsAPI } from '../services/api';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+<<<<<<< HEAD
 import {
   CalendarToolbar, MonthGrid, DayAgenda, UpNext, CalendarLegend, dayKey, gridRange,
 } from '../components/scheduler/ContentCalendar';
@@ -23,6 +29,8 @@ const planTimeFor = (key) => {
   const p = (n) => String(n).padStart(2, '0');
   return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}`;
 };
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
 export default function Scheduler() {
   const navigate = useNavigate();
@@ -30,14 +38,20 @@ export default function Scheduler() {
   const [posts, setPosts] = useState([]);
   const [calendarData, setCalendarData] = useState({});
   const [loading, setLoading] = useState(true);
+<<<<<<< HEAD
   const [selectedDate, setSelectedDate] = useState(() => dayKey(new Date()));
   const [currentMonth, setCurrentMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [calendarLoading, setCalendarLoading] = useState(false);
+=======
+  const [selectedDate, setSelectedDate] = useState(null);
+  const [currentMonth, setCurrentMonth] = useState(new Date());
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   const [filter, setFilter] = useState('all');
 
  
   const fetchPosts = async () => {
     try {
+<<<<<<< HEAD
       // /api/posts returns { posts, pagination } — older servers returned a plain array
       const response = await postsAPI.getAll({
         ...(filter === 'all' ? {} : { status: filter }),
@@ -46,6 +60,10 @@ export default function Scheduler() {
       });
       const data = response.data;
       setPosts(Array.isArray(data) ? data : Array.isArray(data?.posts) ? data.posts : []);
+=======
+      const response = await postsAPI.getAll(filter === 'all' ? null : filter);
+      setPosts(response.data);
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     } catch (error) {
       toast.error('Failed to load posts');
     } finally {
@@ -54,6 +72,7 @@ export default function Scheduler() {
   };
 
   const fetchCalendarData = async () => {
+<<<<<<< HEAD
     setCalendarLoading(true);
     try {
       // The whole visible 6-week grid, with day boundaries in the viewer's timezone
@@ -69,6 +88,16 @@ export default function Scheduler() {
       setCalendarData({});
     } finally {
       setCalendarLoading(false);
+=======
+    try {
+      const response = await schedulerAPI.getCalendar(
+        currentMonth.getMonth() + 1,
+        currentMonth.getFullYear()
+      );
+      setCalendarData(response.data);
+    } catch (error) {
+      console.error('Failed to load calendar data');
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     }
   };
 
@@ -104,6 +133,7 @@ export default function Scheduler() {
     }
   };
 
+<<<<<<< HEAD
   // Month navigation; "Today" also selects today
   const changeMonth = (month, selectToday = false) => {
     setCurrentMonth(month);
@@ -128,6 +158,32 @@ export default function Scheduler() {
     .filter(([k]) => k.startsWith(monthPrefix))
     .flatMap(([, list]) => list)
     .reduce((acc, p) => ({ ...acc, [p.status]: (acc[p.status] || 0) + 1 }), {});
+=======
+  const tileContent = ({ date }) => {
+    const dateStr = format(date, 'yyyy-MM-dd');
+    const dayPosts = calendarData[dateStr] || [];
+    if (dayPosts.length === 0) return null;
+    
+    return (
+      <div className="flex items-center justify-center gap-[3px] mt-1.5">
+        {dayPosts.slice(0, 3).map((post, i) => (
+          <div
+            key={i}
+            className="w-1.5 h-1.5 rounded-full ring-2 ring-white/70"
+            style={{ backgroundColor: post.status === 'published' ? '#10B981' : post.status === 'scheduled' ? '#A855F7' : '#F59E0B' }}
+          />
+        ))}
+        {dayPosts.length > 3 && <span className="text-[9px] font-semibold leading-none opacity-70">+{dayPosts.length - 3}</span>}
+      </div>
+    );
+  };
+
+  const handleDateClick = (date) => {
+    setSelectedDate(format(date, 'yyyy-MM-dd'));
+  };
+
+  const selectedDatePosts = selectedDate ? (calendarData[selectedDate] || []) : [];
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
   if (loading) return <PageWrapper title="Scheduler"><PageLoader /></PageWrapper>;
 
@@ -171,6 +227,7 @@ export default function Scheduler() {
       />
 
       {view === 'calendar' ? (
+<<<<<<< HEAD
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_22rem] gap-4 sm:gap-6 items-start">
           <div className="min-w-0 space-y-4">
             <CalendarToolbar month={currentMonth} onMonthChange={changeMonth} totals={monthTotals} busy={calendarLoading} />
@@ -188,6 +245,77 @@ export default function Scheduler() {
           <div className="min-w-0 space-y-4 xl:sticky xl:top-6">
             <DayAgenda dateKey={selectedDate} posts={selectedDatePosts} onPublish={handlePublish} onCreate={planPostOn} />
             <UpNext data={calendarData} onSelect={selectDay} />
+=======
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-start">
+          <div className="lg:col-span-2">
+            <div className="sh-card p-3 sm:p-6">
+              <Calendar
+                onChange={handleDateClick}
+                onActiveStartDateChange={({ activeStartDate }) => setCurrentMonth(activeStartDate)}
+                tileContent={tileContent}
+                className="sh-calendar w-full border-none"
+              />
+              {/* Legend */}
+              <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-x-5 gap-y-2 px-1">
+                {[['Published', '#10B981'], ['Scheduled', '#A855F7'], ['Draft', '#F59E0B']].map(([label, color]) => (
+                  <span key={label} className="inline-flex items-center gap-2 text-xs font-medium text-slate-500">
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: color }} />
+                    {label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="lg:sticky lg:top-6">
+            <div className="sh-card overflow-hidden">
+              <div className="sh-card-header">
+                <div className="min-w-0">
+                  <p className="sh-eyebrow mb-1">Selected day</p>
+                  <h3 className="sh-card-title truncate">
+                    {selectedDate ? format(new Date(selectedDate), 'MMMM d, yyyy') : 'Select a date'}
+                  </h3>
+                </div>
+                {selectedDate && selectedDatePosts.length > 0 && (
+                  <span className="sh-chip__count !bg-indigo-50 !text-indigo-700">{selectedDatePosts.length}</span>
+                )}
+              </div>
+              <div className="p-4 sm:p-5">
+                {selectedDate ? (
+                  selectedDatePosts.length > 0 ? (
+                    <div className="space-y-3">
+                      {selectedDatePosts.map((post) => (
+                        <div key={post.id} className="p-4 rounded-xl bg-slate-50/70 border border-slate-200/70">
+                          <p className="text-sm text-slate-700 leading-relaxed mb-3 line-clamp-3">{post.content}</p>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex gap-1.5">
+                              {post.platforms?.map((p) => <PlatformIcon key={p} platform={p} size="sm" />)}
+                            </div>
+                            <PostStatusBadge status={post.status} />
+                          </div>
+                          <div className="flex gap-2 mt-3 pt-3 border-t border-slate-200/70">
+                            <Button size="sm" variant="outline" className="h-8" onClick={() => navigate(`/posts/${post.id}/edit`)}>Edit</Button>
+                            {post.status === 'scheduled' && (
+                              <Button size="sm" variant="outline" className="h-8 text-green-700 border-green-200 hover:bg-green-50 hover:text-green-800 hover:border-green-300" onClick={() => handlePublish(post.id)}>Publish Now</Button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="sh-empty !py-8">
+                      <div className="sh-empty__icon !w-11 !h-11"><Clock /></div>
+                      <p className="sh-empty__desc !mb-0">No posts scheduled for this date</p>
+                    </div>
+                  )
+                ) : (
+                  <div className="sh-empty !py-8">
+                    <div className="sh-empty__icon !w-11 !h-11"><CalendarIcon /></div>
+                    <p className="sh-empty__desc !mb-0">Click a date to see posts</p>
+                  </div>
+                )}
+              </div>
+            </div>
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
           </div>
         </div>
       ) : (

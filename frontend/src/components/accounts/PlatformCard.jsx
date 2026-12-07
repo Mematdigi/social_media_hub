@@ -12,6 +12,10 @@ import { getPlatformConfig } from '../../utils/platformConfig';
 import { cn } from '../../lib/utils';
 import { accountsAPI } from '../../services/api';
 import { toast } from 'sonner';
+<<<<<<< HEAD
+=======
+import { MetaBetaAccess } from './MetaBetaAccess'; // 🆕 Facebook/Instagram beta access
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
 const API_URL   = process.env.REACT_APP_BACKEND_URL;
 const TOKEN_KEY = 'socialhub_token';
@@ -58,6 +62,7 @@ export const PlatformCard = ({
   // to trigger refetchAccounts(), so we don't need duplicate listeners here 
   // unless we are handling specific local state failures.
 
+<<<<<<< HEAD
   // ════════════════════════════════════════════════════════════
   // ✅ HARDCODED Facebook OAuth (Direct to Facebook)
   // ════════════════════════════════════════════════════════════
@@ -128,6 +133,15 @@ export const PlatformCard = ({
 
   // ════════════════════════════════════════════════════════════
   // 🐦 Twitter (X) & 🎥 YouTube Dynamic OAuth Flow
+=======
+  // 🆕 Facebook & Instagram now use the backend login link (GET /api/accounts/oauth/:platform),
+  //    like X and YouTube. The backend builds it from backend/.env:
+  //    FACEBOOK_CONFIG_ID / INSTAGRAM_CONFIG_ID (Facebook Login for Business configuration).
+  //    → Meta approvals or a new configuration never need a frontend change or rebuild.
+
+  // ════════════════════════════════════════════════════════════
+  // 📘 Facebook, 📸 Instagram, 🐦 Twitter (X) & 🎥 YouTube: backend-built OAuth link
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   // ════════════════════════════════════════════════════════════
   const connectDynamicPopup = (platformName) => {
     setConnectError('');
@@ -214,6 +228,7 @@ export const PlatformCard = ({
   // Main Connect Handler
   // ════════════════════════════════════════════════════════════
   const handleConnect = () => {
+<<<<<<< HEAD
     if (platform === 'facebook') {
       connectFacebookHardcoded();
     } else if (platform === 'instagram') {
@@ -221,6 +236,11 @@ export const PlatformCard = ({
     } else if (platform === 'threads') {
       connectThreadsPopup();
     } else if (platform === 'twitter' || platform === 'x' || platform === 'youtube') {
+=======
+    if (platform === 'threads') {
+      connectThreadsPopup();
+    } else if (['facebook', 'instagram', 'twitter', 'x', 'youtube'].includes(platform)) {
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       connectDynamicPopup(platform);
     } else {
       connectOAuth(); 
@@ -349,6 +369,12 @@ export const PlatformCard = ({
           </div>
         ) : oauthSupported ? (
           <div className="mt-auto pt-4">
+<<<<<<< HEAD
+=======
+            {(platform === 'facebook' || platform === 'instagram') && (
+              <MetaBetaAccess platformName={config.name} />
+            )}
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
             {connectError && (
               <div className="flex items-start gap-1.5 text-xs font-medium text-red-700 mb-2 bg-red-50 ring-1 ring-inset ring-red-100 p-2 rounded-lg">
                 <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" />

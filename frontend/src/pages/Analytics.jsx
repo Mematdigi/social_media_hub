@@ -1,7 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
+<<<<<<< HEAD
 import { BarChart3, Users, Eye, TrendingUp, FileText, RefreshCw, ArrowUp, ArrowDown, AlertTriangle, Link2, Loader2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+=======
+import { BarChart3, Users, Eye, TrendingUp, FileText, RefreshCw, ArrowUp, ArrowDown } from 'lucide-react';
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -63,6 +67,7 @@ const MetricCard = ({ icon: Icon, label, value, change, changePercent, color }) 
   );
 };
 
+<<<<<<< HEAD
 const ago = (iso) => {
   if (!iso) return null;
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -81,6 +86,8 @@ const STATUS_CHIP = {
   unsupported: { label: 'Not available yet', cls: 'bg-slate-50 text-slate-500 ring-slate-200' },
 };
 
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 export default function Analytics() {
   const [overview, setOverview] = useState(null);
   const [followersData, setFollowersData] = useState({ dates: [], series: [] });
@@ -93,7 +100,11 @@ export default function Analytics() {
   const startDate = format(subDays(new Date(), parseInt(dateRange)), 'yyyy-MM-dd');
   const endDate = format(new Date(), 'yyyy-MM-dd');
 
+<<<<<<< HEAD
   const fetchData = useCallback(async (silent = false) => {
+=======
+  const fetchData = useCallback(async () => {
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     try {
       const [overviewRes, followersRes, engagementRes, postsRes] = await Promise.all([
         analyticsAPI.getOverview(startDate, endDate),
@@ -106,12 +117,17 @@ export default function Analytics() {
       setEngagementData(engagementRes.data);
       setTopPosts(postsRes.data);
     } catch (error) {
+<<<<<<< HEAD
       if (!silent) toast.error('Failed to load analytics');
+=======
+      toast.error('Failed to load analytics');
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     } finally {
       setLoading(false);
     }
   }, [startDate, endDate]);
 
+<<<<<<< HEAD
   // 🆕 While the server refreshes data in the background, reload every 15 s
   useEffect(() => {
     if (!overview?.syncing) return undefined;
@@ -119,6 +135,8 @@ export default function Analytics() {
     return () => clearTimeout(id);
   }, [overview, fetchData]);
 
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   useEffect(() => {
     fetchData();
   }, [fetchData]);
@@ -126,6 +144,7 @@ export default function Analytics() {
   const handleSync = async () => {
     setSyncing(true);
     try {
+<<<<<<< HEAD
       const { data } = await analyticsAPI.sync();
       if (data?.running) toast.info(data.message || 'Sync is still running — refresh in a minute.');
       else {
@@ -134,6 +153,11 @@ export default function Analytics() {
         else toast.success('Analytics updated from your accounts');
       }
       fetchData(true);
+=======
+      await analyticsAPI.sync();
+      toast.success('Analytics synced!');
+      fetchData();
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     } catch (error) {
       toast.error('Sync failed');
     } finally {
@@ -145,7 +169,11 @@ export default function Analytics() {
   const lineChartData = followersData.dates.map((date, i) => {
     const point = { date: format(new Date(date), 'MMM d') };
     followersData.series.forEach((s) => {
+<<<<<<< HEAD
       point[s.platform] = s.data[i] ?? null; // null = not measured that day (line skips it)
+=======
+      point[s.platform] = s.data[i] || 0;
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     });
     return point;
   });
@@ -193,6 +221,7 @@ export default function Analytics() {
         }
       />
 
+<<<<<<< HEAD
       {/* 🆕 Sync status + accounts that need attention */}
       {(() => {
         const attention = (overview?.platformSummary || []).filter((p) => p.status === 'needs_permission' || p.status === 'error');
@@ -224,6 +253,8 @@ export default function Analytics() {
         );
       })()}
 
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       {/* Overview Cards */}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-4 sm:mb-6">
         <MetricCard icon={Users} label="Total Followers" value={overview?.totalFollowers || 0} change={overview?.followersGrowth} changePercent={overview?.followersGrowthPercent} color="#6366F1" />
@@ -248,11 +279,19 @@ export default function Analytics() {
                 <LineChart data={lineChartData} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={CHART.grid} vertical={false} />
                   <XAxis dataKey="date" tick={{ fontSize: 12, fill: CHART.axis }} stroke={CHART.grid} tickLine={false} axisLine={false} />
+<<<<<<< HEAD
                   <YAxis tick={{ fontSize: 12, fill: CHART.axis }} stroke={CHART.grid} tickLine={false} axisLine={false} tickFormatter={(v) => v >= 1e6 ? `${(v/1e6).toFixed(1)}M` : v >= 1000 ? `${(v/1000).toFixed(v >= 10000 ? 0 : 1)}K` : v} />
                   <Tooltip contentStyle={CHART.tooltip} labelStyle={CHART.tooltipLabel} cursor={{ stroke: CHART.grid }} />
                   <Legend iconType="circle" iconSize={8} wrapperStyle={CHART.legend} />
                   {followersData.series.map((s) => (
                     <Line key={s.platform} connectNulls type="monotone" dataKey={s.platform} stroke={s.color} strokeWidth={2.25} dot={lineChartData.length <= 3 ? { r: 3, strokeWidth: 0, fill: s.color } : false} activeDot={{ r: 4, strokeWidth: 0 }} />
+=======
+                  <YAxis tick={{ fontSize: 12, fill: CHART.axis }} stroke={CHART.grid} tickLine={false} axisLine={false} tickFormatter={(v) => v >= 1000 ? `${(v/1000).toFixed(0)}K` : v} />
+                  <Tooltip contentStyle={CHART.tooltip} labelStyle={CHART.tooltipLabel} cursor={{ stroke: CHART.grid }} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={CHART.legend} />
+                  {followersData.series.map((s) => (
+                    <Line key={s.platform} type="monotone" dataKey={s.platform} stroke={s.color} strokeWidth={2.25} dot={false} activeDot={{ r: 4, strokeWidth: 0 }} />
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                   ))}
                 </LineChart>
               </ResponsiveContainer>
@@ -306,13 +345,18 @@ export default function Analytics() {
           <div className="divide-y divide-slate-100">
             {overview.platformSummary.map((platform) => (
               <div
+<<<<<<< HEAD
                 key={platform.accountId || platform.platform}
+=======
+                key={platform.platform}
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                 className="flex flex-col sm:flex-row sm:items-center justify-between px-4 py-4 sm:px-6 hover:bg-slate-50/70 transition-colors gap-3 sm:gap-0"
               >
                 {/* Left Side: Platform Icon & Name */}
                 <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                   <PlatformIcon platform={platform.platform} size="md" showBackground />
                   <div className="min-w-0">
+<<<<<<< HEAD
                     <p className="font-semibold text-slate-900 capitalize text-sm sm:text-[0.9375rem] flex flex-wrap items-center gap-2">
                       {platform.platform}
                       {STATUS_CHIP[platform.status] && (
@@ -321,6 +365,9 @@ export default function Analytics() {
                         </span>
                       )}
                     </p>
+=======
+                    <p className="font-semibold text-slate-900 capitalize text-sm sm:text-[0.9375rem]">{platform.platform}</p>
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                     <p className="text-xs sm:text-sm text-slate-500 truncate">{platform.accountName}</p>
                   </div>
                 </div>
@@ -328,10 +375,13 @@ export default function Analytics() {
                 {/* Right Side: Stats (Stacks on mobile, horizontal on desktop) */}
                 <div className="flex items-center justify-between sm:justify-end gap-4 sm:gap-10 border-t border-slate-100 sm:border-none pt-3 sm:pt-0">
                   <div className="text-left sm:text-right">
+<<<<<<< HEAD
                     <p className="sh-eyebrow mb-1">Reach</p>
                     <p className="font-semibold text-slate-900 text-sm sm:text-base tabular-nums">{(platform.reach || 0).toLocaleString()}</p>
                   </div>
                   <div className="text-left sm:text-right">
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                     <p className="sh-eyebrow mb-1">Followers</p>
                     <p className="font-semibold text-slate-900 text-sm sm:text-base tabular-nums">{platform.followers.toLocaleString()}</p>
                   </div>
@@ -353,7 +403,11 @@ export default function Analytics() {
         </div>
         {topPosts.length > 0 ? (
           <div className="overflow-x-auto">
+<<<<<<< HEAD
             <table className="sh-table min-w-[760px]">
+=======
+            <table className="sh-table min-w-[680px]">
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
               <thead>
                 <tr>
                   <th className="text-left">Post</th>
@@ -361,7 +415,10 @@ export default function Analytics() {
                   <th className="text-right">Likes</th>
                   <th className="text-right">Comments</th>
                   <th className="text-right">Shares</th>
+<<<<<<< HEAD
                   <th className="text-right">Reach / views</th>
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                   <th className="text-right">Eng. Rate</th>
                 </tr>
               </thead>
@@ -379,6 +436,7 @@ export default function Analytics() {
                     <td className="text-right tabular-nums">{post.likes.toLocaleString()}</td>
                     <td className="text-right tabular-nums">{post.comments.toLocaleString()}</td>
                     <td className="text-right tabular-nums">{post.shares.toLocaleString()}</td>
+<<<<<<< HEAD
                     <td className="text-right tabular-nums">{post.reach ? post.reach.toLocaleString() : '—'}</td>
                     <td className="text-right">
                       {post.engagementRate != null ? (
@@ -386,6 +444,10 @@ export default function Analytics() {
                       ) : (
                         <span className="text-xs text-slate-400" title={post.measured ? 'Reach not available for this post' : 'Stats not available yet'}>—</span>
                       )}
+=======
+                    <td className="text-right">
+                      <span className="inline-flex items-center h-6 px-2 rounded-full bg-green-50 text-green-700 ring-1 ring-inset ring-green-200 text-xs font-semibold tabular-nums">{post.engagementRate}%</span>
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                     </td>
                   </tr>
                 ))}
@@ -395,7 +457,11 @@ export default function Analytics() {
         ) : (
           <div className="sh-empty">
             <div className="sh-empty__icon"><FileText /></div>
+<<<<<<< HEAD
             <p className="sh-empty__desc !mb-0">No posts published in this period</p>
+=======
+            <p className="sh-empty__desc !mb-0">No published posts yet</p>
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
           </div>
         )}
       </div>
