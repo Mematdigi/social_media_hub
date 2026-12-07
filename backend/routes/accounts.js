@@ -408,7 +408,7 @@ router.get('/oauth/:platform', async (req, res) => {
         `client_id=${credentials.clientId}` +
         `&redirect_uri=${encodeURIComponent(redirectUri)}` +
         permissionParam +                                   // 🆕 was: `&scope=${encodeURIComponent(scope)}` +
-        `&state=${state}` +
+        `&state=${encodeURIComponent(state)}` +             // 🆕 base64 can contain + / = which break unencoded
         `&response_type=code` +
         `&auth_type=rerequest`;
 

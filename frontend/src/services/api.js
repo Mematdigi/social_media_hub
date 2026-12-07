@@ -242,6 +242,14 @@ export const paymentsAPI = {
 };
 
 // 🆕 Admin page (only ADMIN_EMAILS)
+// 🆕 Facebook / Instagram beta access (Meta testers) — backend/routes/metaAccess.js
+export const metaAccessAPI = {
+  me:             ()                          => api.get('/meta-access/me'),
+  request:        (data)                      => api.post('/meta-access/request', data),
+  adminList:      (status = 'pending')        => api.get('/meta-access/admin', { params: { status } }),
+  adminSetStatus: (id, status, adminNote = '') => api.post(`/meta-access/admin/${id}/status`, { status, adminNote }),
+};
+
 export const adminAPI = {
   overview:       ()               => api.get('/admin/overview'),
   usage:          (days = 30)      => api.get('/admin/usage', { params: { days } }),

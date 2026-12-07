@@ -12,6 +12,7 @@ import { getPlatformConfig } from '../../utils/platformConfig';
 import { cn } from '../../lib/utils';
 import { accountsAPI } from '../../services/api';
 import { toast } from 'sonner';
+import { MetaBetaAccess } from './MetaBetaAccess'; // 🆕 Facebook/Instagram beta access
 
 const API_URL   = process.env.REACT_APP_BACKEND_URL;
 const TOKEN_KEY = 'socialhub_token';
@@ -58,76 +59,13 @@ export const PlatformCard = ({
   // to trigger refetchAccounts(), so we don't need duplicate listeners here 
   // unless we are handling specific local state failures.
 
-  // ════════════════════════════════════════════════════════════
-  // ✅ HARDCODED Facebook OAuth (Direct to Facebook)
-  // ════════════════════════════════════════════════════════════
-  const connectFacebookHardcoded = () => {
-    setConnectError('');
-    if (isTokenExpired()) {
-      localStorage.removeItem(TOKEN_KEY);
-      window.location.href = '/login';
-      return;
-    }
-    const userId = getUserId();
-    if (!userId) {
-      setConnectError('You must be logged in.');
-      return;
-    }
-    setConnecting(true);
-
-    const FACEBOOK_CLIENT_ID = '1108979541367564';
-    const REDIRECT_URI = 'https://media.mematdigi.com/api/accounts/oauth/facebook/callback';
-    const STATE = btoa(JSON.stringify({ user_id: userId, platform: 'facebook' }));
-    const SCOPE = 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts';
-
-    const facebookAuthUrl =
-      `https://www.facebook.com/v19.0/dialog/oauth?` +
-      `client_id=${FACEBOOK_CLIENT_ID}` +
-      `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-      `&scope=${encodeURIComponent(SCOPE)}` +
-      `&state=${encodeURIComponent(STATE)}` +
-      `&response_type=code` +
-      `&auth_type=rerequest`;
-
-    openPopupContainer(facebookAuthUrl, 'facebook_oauth');
-  };
+  // 🆕 Facebook & Instagram now use the backend login link (GET /api/accounts/oauth/:platform),
+  //    like X and YouTube. The backend builds it from backend/.env:
+  //    FACEBOOK_CONFIG_ID / INSTAGRAM_CONFIG_ID (Facebook Login for Business configuration).
+  //    → Meta approvals or a new configuration never need a frontend change or rebuild.
 
   // ════════════════════════════════════════════════════════════
-  // ✅ HARDCODED Instagram OAuth (Direct to Facebook)
-  // ════════════════════════════════════════════════════════════
-  const connectInstagramHardcoded = () => {
-    setConnectError('');
-    if (isTokenExpired()) {
-      localStorage.removeItem(TOKEN_KEY);
-      window.location.href = '/login';
-      return;
-    }
-    const userId = getUserId();
-    if (!userId) {
-      setConnectError('You must be logged in.');
-      return;
-    }
-    setConnecting(true);
-
-    const FACEBOOK_CLIENT_ID = '1108979541367564';
-    const REDIRECT_URI = 'https://media.mematdigi.com/api/accounts/oauth/instagram/callback';
-    const STATE = btoa(JSON.stringify({ user_id: userId, platform: 'instagram' }));
-    const SCOPE = 'public_profile,pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish,business_management';
-
-    const instagramAuthUrl =
-      `https://www.facebook.com/v19.0/dialog/oauth?` +
-      `client_id=${FACEBOOK_CLIENT_ID}` +
-      `&redirect_uri=${encodeURIComponent(REDIRECT_URI)}` +
-      `&scope=${encodeURIComponent(SCOPE)}` +
-      `&state=${encodeURIComponent(STATE)}` +
-      `&response_type=code` +
-      `&auth_type=rerequest`;
-
-    openPopupContainer(instagramAuthUrl, 'instagram_oauth');
-  };
-
-  // ════════════════════════════════════════════════════════════
-  // 🐦 Twitter (X) & 🎥 YouTube Dynamic OAuth Flow
+  // 📘 Facebook, 📸 Instagram, 🐦 Twitter (X) & 🎥 YouTube: backend-built OAuth link
   // ════════════════════════════════════════════════════════════
   const connectDynamicPopup = (platformName) => {
     setConnectError('');
@@ -214,13 +152,9 @@ export const PlatformCard = ({
   // Main Connect Handler
   // ════════════════════════════════════════════════════════════
   const handleConnect = () => {
-    if (platform === 'facebook') {
-      connectFacebookHardcoded();
-    } else if (platform === 'instagram') {
-      connectInstagramHardcoded();
-    } else if (platform === 'threads') {
+    if (platform === 'threads') {
       connectThreadsPopup();
-    } else if (platform === 'twitter' || platform === 'x' || platform === 'youtube') {
+    } else if (['facebook', 'instagram', 'twitter', 'x', 'youtube'].includes(platform)) {
       connectDynamicPopup(platform);
     } else {
       connectOAuth(); 
@@ -349,6 +283,9 @@ export const PlatformCard = ({
           </div>
         ) : oauthSupported ? (
           <div className="mt-auto pt-4">
+            {(platform === 'facebook' || platform === 'instagram') && (
+              <MetaBetaAccess platformName={config.name} />
+            )}
             {connectError && (
               <div className="flex items-start gap-1.5 text-xs font-medium text-red-700 mb-2 bg-red-50 ring-1 ring-inset ring-red-100 p-2 rounded-lg">
                 <AlertCircle className="w-3 h-3 mt-0.5 shrink-0" />
