@@ -7,6 +7,10 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { toast } from 'sonner';
+<<<<<<< HEAD
+import OtpVerification from '../components/auth/OtpVerification';
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
 export default function Register() {
   const [name, setName] = useState('');
@@ -15,8 +19,14 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
+<<<<<<< HEAD
+  const [challenge, setChallenge] = useState(null); // 🆕 two-step verification step
+  
+  const { register, verifyOtp, resendOtp } = useAuth();
+=======
   
   const { register } = useAuth();
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   const navigate = useNavigate();
 
   const validate = () => {
@@ -36,7 +46,16 @@ export default function Register() {
 
     setLoading(true);
     try {
+<<<<<<< HEAD
+      const result = await register(name.trim(), email.trim(), password);
+      if (result?.otpRequired) {
+        setChallenge(result);
+        toast.success(`We emailed a 6-digit code to ${result.email}`);
+        return;
+      }
+=======
       await register(name, email, password);
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       toast.success('Account created successfully!');
       navigate('/dashboard');
     } catch (error) {
@@ -48,6 +67,16 @@ export default function Register() {
     }
   };
 
+<<<<<<< HEAD
+  // 🆕 Step 2: check the emailed code
+  const handleVerify = async (code, rememberDevice) => {
+    await verifyOtp({ challengeId: challenge.challengeId, code, rememberDevice, email: challenge.loginEmail });
+    toast.success('Account created successfully!');
+    navigate('/dashboard');
+  };
+
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   return (
     <div className="min-h-screen min-h-[100dvh] flex sh-app-bg">
       {/* Left side - Image */}
@@ -100,6 +129,22 @@ export default function Register() {
 
           <div className="sh-card p-6 sm:p-8 shadow-pop">
 
+<<<<<<< HEAD
+          {challenge ? (
+            <OtpVerification
+              key={challenge.challengeId}
+              challenge={challenge}
+              onVerify={handleVerify}
+              onResend={() => resendOtp(challenge.challengeId)}
+              onBack={() => { setChallenge(null); setErrors({}); }}
+              title="Verify your email"
+              submitLabel="Verify & create account"
+              backLabel="Change details"
+            />
+          ) : (
+          <>
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
           <h1 className="text-[1.75rem] sm:text-3xl font-heading font-bold text-slate-900 mb-1.5">
             Create an account
           </h1>
@@ -193,6 +238,11 @@ export default function Register() {
               )}
             </Button>
           </form>
+<<<<<<< HEAD
+          </>
+          )}
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
           </div>
 
           <p className="mt-6 text-center text-sm text-slate-500">

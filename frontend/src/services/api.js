@@ -26,7 +26,14 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
+<<<<<<< HEAD
+    // 🆕 A wrong password on the sign-in / sign-up / code screens is not an expired session — let the page show it
+    const url = error.config?.url || '';
+    const isAuthForm = /\/auth\/(login|register|verify-otp|resend-otp|delete-account)/.test(url);
+    if (error.response?.status === 401 && !isAuthForm) {
+=======
     if (error.response?.status === 401) {
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       localStorage.removeItem('socialhub_token');
       window.location.href = '/login';
     }
@@ -39,6 +46,21 @@ export const authAPI = {
   register: (data) => api.post('/auth/register', data),
   login: (data) => api.post('/auth/login', data),
   getMe: () => api.get('/auth/me'),
+<<<<<<< HEAD
+  // 🆕 Two-step verification (email code)
+  verifyOtp: (data) => api.post('/auth/verify-otp', data),       // { challengeId, code, rememberDevice }
+  resendOtp: (challengeId) => api.post('/auth/resend-otp', { challengeId }),
+  forgetDevices: () => api.post('/auth/forget-devices'),
+};
+
+// 🆕 "Remember this device" token, saved per email so a shared computer doesn't mix accounts
+const deviceKey = (email) => `socialhub_device_${String(email || '').trim().toLowerCase()}`;
+export const deviceTokenStore = {
+  get: (email) => { try { return localStorage.getItem(deviceKey(email)) || undefined; } catch { return undefined; } },
+  set: (email, token) => { try { if (token) localStorage.setItem(deviceKey(email), token); } catch { /* storage blocked */ } },
+  clear: (email) => { try { localStorage.removeItem(deviceKey(email)); } catch { /* storage blocked */ } },
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 };
 
 // Accounts API — only update this section
@@ -242,6 +264,8 @@ export const paymentsAPI = {
 };
 
 // 🆕 Admin page (only ADMIN_EMAILS)
+<<<<<<< HEAD
+=======
 // 🆕 Facebook / Instagram beta access (Meta testers) — backend/routes/metaAccess.js
 export const metaAccessAPI = {
   me:             ()                          => api.get('/meta-access/me'),
@@ -250,6 +274,7 @@ export const metaAccessAPI = {
   adminSetStatus: (id, status, adminNote = '') => api.post(`/meta-access/admin/${id}/status`, { status, adminNote }),
 };
 
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 export const adminAPI = {
   overview:       ()               => api.get('/admin/overview'),
   usage:          (days = 30)      => api.get('/admin/usage', { params: { days } }),
@@ -277,9 +302,24 @@ export const adminAPI = {
   recalcAiCosts:  (params)         => api.post('/admin/ai-costs/recalculate', null, { params }),
 };
 
+<<<<<<< HEAD
+// 🆕 Facebook / Instagram beta access (Meta testers) — used by MetaBetaAccess & Admin → MetaTestersTab
+export const metaAccessAPI = {
+  me: () => api.get('/meta-access/me'),
+  request: (data) => api.post('/meta-access/request', data),
+  adminList: (status = 'pending') => api.get('/meta-access/admin', { params: { status } }),
+  adminSetStatus: (id, status, adminNote = '') => api.post(`/meta-access/admin/${id}/status`, { status, adminNote }),
+};
+
+// Scheduler API
+export const schedulerAPI = {
+  // from / to / tz: the visible calendar range and the viewer's timezone (optional)
+  getCalendar: (month, year, extra = {}) => api.get('/scheduler/calendar', { params: { month, year, ...extra } }),
+=======
 // Scheduler API
 export const schedulerAPI = {
   getCalendar: (month, year) => api.get('/scheduler/calendar', { params: { month, year } }),
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 };
 
 // Inbox API
@@ -301,4 +341,8 @@ export const analyticsAPI = {
   sync: () => api.post('/analytics/sync'),
 };
 
+<<<<<<< HEAD
 export default api;
+=======
+export default api;
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29

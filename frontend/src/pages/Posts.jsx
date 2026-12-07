@@ -13,6 +13,10 @@ import { PageLoader } from '../components/common/Loader';
 import { Button } from '../components/ui/button';
 import { usePosts } from '../hooks/usePosts';
 import { accountsAPI } from '../services/api';
+<<<<<<< HEAD
+import { getPostUrl, viewOnLabel } from '../utils/postLinks';
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import { toast } from 'sonner';
 import {postsAPI } from '../services/api'; // ✨ THE FIX: Import postsAPI directly
 
@@ -497,11 +501,35 @@ const loadPostsTargetedData = useCallback(async () => {
                               </div>
                             )}
                             
+<<<<<<< HEAD
+                            {/* 🆕 Open the live post on the platform (YouTube, Facebook page(s), Instagram, X…) */}
+                            {res.status === 'published' && (() => {
+                              const pageLinks = (res.pages || [])
+                                .filter((pg) => pg.status !== 'failed')
+                                .map((pg) => ({ label: pg.pageName, url: getPostUrl(res.platform, pg) }))
+                                .filter((l) => l.url);
+                              const links = pageLinks.length > 1
+                                ? pageLinks.map((l) => ({ ...l, label: `${viewOnLabel(res.platform)} · ${l.label}` }))
+                                : [{ label: viewOnLabel(res.platform), url: getPostUrl(res.platform, res) || pageLinks[0]?.url }].filter((l) => l.url);
+                              if (!links.length) return null;
+                              return (
+                                <div className="flex flex-wrap gap-2 pt-0.5">
+                                  {links.map((l) => (
+                                    <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-indigo-50 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-100 hover:bg-indigo-100 hover:text-indigo-800 transition-colors max-w-full">
+                                      <ExternalLink className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{l.label}</span>
+                                    </a>
+                                  ))}
+                                </div>
+                              );
+                            })()}
+=======
                             {res.permalinkUrl && (
                               <a href={res.permalinkUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 w-fit">
                                 <ExternalLink className="w-3 h-3" /> View live post
                               </a>
                             )}
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                           </div>
                         );
                       })
@@ -519,8 +547,19 @@ const loadPostsTargetedData = useCallback(async () => {
 
           {totalPages > 1 && (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4">
+<<<<<<< HEAD
+              <p className="text-sm text-slate-500 bg-white border border-slate-200 h-10 inline-flex items-center gap-1.5 px-4 rounded-xl shadow-sm tabular-nums whitespace-nowrap">
+                <span>Page</span>
+                <span className="text-slate-900 font-bold">{currentPage}</span>
+                <span>of</span>
+                <span className="text-slate-900 font-bold">{totalPages}</span>
+                <span className="w-px h-4 bg-slate-200 mx-2" aria-hidden="true" />
+                <span>Total results:</span>
+                <span className="text-slate-900 font-semibold">{totalItems}</span>
+=======
               <p className="text-sm text-slate-500 bg-white border border-slate-200 h-10 inline-flex items-center px-4 rounded-xl shadow-sm tabular-nums">
                 Page <span className="text-slate-900 font-bold">{currentPage}</span> of <span className="text-slate-900 font-bold">{totalPages}</span> <span className="text-slate-400 mx-1">|</span> Total Results: {totalItems}
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
               </p>
               <div className="flex gap-2">
                 <Button variant="outline" className="px-4" onClick={() => setCurrentPage(p => Math.max(p - 1, 1))} disabled={currentPage === 1 || localLoading}>

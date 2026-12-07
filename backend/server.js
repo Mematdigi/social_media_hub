@@ -241,6 +241,47 @@ const publishToPlatform = async (platform, content) => {
 //   }
 // });
 
+// ════════════════════════════════════════════════════════════
+// 🆕 Background refresh of real platform data
+//   Inbox:     every 10 minutes (INBOX_SYNC_CRON)       — new comments
+//   Analytics: daily at 02:30 IST (ANALYTICS_SYNC_CRON) — followers, reach, engagement
+// Set INBOX_SYNC_CRON=off / ANALYTICS_SYNC_CRON=off in .env to disable one.
+// ════════════════════════════════════════════════════════════
+const inboxService = require('./services/inboxService');
+const insightsService = require('./services/insightsService');
+
+const syncAllUsers = async (label, platforms, syncUser) => {
+  const userIds = await SocialAccount.distinct('userId', { isActive: true, platform: { $in: platforms } });
+  let ok = 0;
+  for (const userId of userIds) {
+    try { await syncUser(userId); ok += 1; } catch (e) { logger.error(`${label} sync failed for user ${userId}`, e.message); }
+  }
+  logger.info('🔄', `${label} sync finished for ${ok}/${userIds.length} users`);
+};
+
+const startPlatformSyncJobs = () => {
+  const inboxCron = process.env.INBOX_SYNC_CRON || '*/10 * * * *';
+  const analyticsCron = process.env.ANALYTICS_SYNC_CRON || '30 2 * * *';
+  let inboxBusy = false;
+  let analyticsBusy = false;
+  if (inboxCron !== 'off' && cron.validate(inboxCron)) {
+    cron.schedule(inboxCron, async () => {
+      if (inboxBusy) return;
+      inboxBusy = true;
+      try { await syncAllUsers('Inbox', inboxService.SUPPORTED, inboxService.syncUser); } finally { inboxBusy = false; }
+    }, { timezone: 'Asia/Kolkata' });
+    logger.info('⏰', `Inbox sync scheduled (${inboxCron})`);
+  }
+  if (analyticsCron !== 'off' && cron.validate(analyticsCron)) {
+    cron.schedule(analyticsCron, async () => {
+      if (analyticsBusy) return;
+      analyticsBusy = true;
+      try { await syncAllUsers('Analytics', insightsService.SUPPORTED, insightsService.syncUser); } finally { analyticsBusy = false; }
+    }, { timezone: 'Asia/Kolkata' });
+    logger.info('⏰', `Analytics sync scheduled (${analyticsCron}, IST)`);
+  }
+};
+
 // Connect to MongoDB and start server
 const MONGO_URL = process.env.MONGO_URI || 'mongodb://localhost:27017';
 const DB_NAME = process.env.DB_NAME || 'SM_Tool';
@@ -258,6 +299,13 @@ mongoose.connect(`${MONGO_URL}/${DB_NAME}`)
 
       // 🆕 Configurable server media cleanup (see services/mediaCleanupService.js)
       startMediaCleanup();
+
+      // 🆕 Real Inbox + Analytics background refresh (see services/inboxService.js, insightsService.js)
+      startPlatformSyncJobs();
+
+      // 🆕 Two-step verification: check the email (SMTP) login once at startup
+      logger.info('🔐', `Two-step verification (email codes): ${String(process.env.TWO_FACTOR_ENABLED ?? 'true').toLowerCase() === 'false' ? 'OFF (TWO_FACTOR_ENABLED=false)' : 'ON'}`);
+      require('./services/mailService').verifyConnection();
 
       // 🆕 AI Assistant status — check this line in `pm2 logs` after changing .env
       const aiStatus = getAIStatus();

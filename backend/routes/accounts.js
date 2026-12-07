@@ -392,9 +392,12 @@ router.get('/oauth/:platform', async (req, res) => {
     const state       = Buffer.from(JSON.stringify({ user_id, platform })).toString('base64');
 
     if (platform === 'facebook' || platform === 'instagram') {
+      // 🆕 + read_insights / instagram_manage_insights (real Analytics)
+      //    + pages_read_user_content / pages_manage_engagement / instagram_manage_comments (real Inbox: read + reply to comments)
+      //    When FACEBOOK_CONFIG_ID / INSTAGRAM_CONFIG_ID is set, add the same permissions to that configuration in the Meta app.
       const scope = platform === 'facebook'
-        ? 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts'
-        : 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,business_management';
+        ? 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts,read_insights,pages_read_user_content,pages_manage_engagement'
+        : 'public_profile,pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,business_management,instagram_manage_insights,instagram_manage_comments';
 
       // 🆕 Facebook Login for Business: send config_id instead of scope when one is set in .env
       //    (FACEBOOK_CONFIG_ID / INSTAGRAM_CONFIG_ID). Not set → the scope list is sent, exactly as before.
@@ -408,7 +411,7 @@ router.get('/oauth/:platform', async (req, res) => {
         `client_id=${credentials.clientId}` +
         `&redirect_uri=${encodeURIComponent(redirectUri)}` +
         permissionParam +                                   // 🆕 was: `&scope=${encodeURIComponent(scope)}` +
-        `&state=${encodeURIComponent(state)}` +             // 🆕 base64 can contain + / = which break unencoded
+        `&state=${state}` +
         `&response_type=code` +
         `&auth_type=rerequest`;
 
@@ -419,6 +422,7 @@ router.get('/oauth/:platform', async (req, res) => {
       const scope = [
         'https://www.googleapis.com/auth/youtube.upload',
         'https://www.googleapis.com/auth/youtube.readonly',
+        'https://www.googleapis.com/auth/youtube.force-ssl', // 🆕 reply to comments from the Inbox
         'https://www.googleapis.com/auth/userinfo.profile',
       ].join(' ');
 

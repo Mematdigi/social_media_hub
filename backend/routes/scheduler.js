@@ -491,6 +491,74 @@ router.get('/', authMiddleware, async (req, res) => {
   } catch (error) { res.status(500).json({ detail: 'Failed to get posts' }); }
 });
 
+// ════════════════════════════════════════════════════════════
+// 🆕 GET /api/scheduler/calendar — posts grouped by day for the Scheduler calendar
+//   ?from=ISO&to=ISO      visible range (the calendar sends the whole 6-week grid)
+//   ?month=12&year=2026   fallback when from/to are not sent
+//   ?tz=Asia/Calcutta     day boundaries in the viewer's timezone (default: Asia/Calcutta)
+// Response: { "2026-12-05": [post, …], … }  — each post is a light summary.
+// Must stay ABOVE '/:postId', otherwise "calendar" is treated as a post id.
+// ════════════════════════════════════════════════════════════
+router.get('/calendar', authMiddleware, async (req, res) => {
+  try {
+    let tz = String(req.query.tz || 'Asia/Calcutta');
+    try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); } catch { tz = 'Asia/Calcutta'; }
+
+    let from = req.query.from ? new Date(req.query.from) : null;
+    let to   = req.query.to   ? new Date(req.query.to)   : null;
+    if (!from || isNaN(from) || !to || isNaN(to)) {
+      const month = Math.min(Math.max(parseInt(req.query.month, 10) || (new Date().getMonth() + 1), 1), 12);
+      const year  = parseInt(req.query.year, 10) || new Date().getFullYear();
+      // pad a week each side so overflow days of the grid are filled too
+      from = new Date(Date.UTC(year, month - 1, 1) - 7 * 864e5);
+      to   = new Date(Date.UTC(year, month, 1) + 7 * 864e5);
+    }
+    if (to - from > 100 * 864e5) to = new Date(from.getTime() + 100 * 864e5); // keep queries small
+
+    // A post belongs to the day it publishes (scheduled), published, or was created (draft)
+    const posts = await Post.find({
+      userId: req.user.id,
+      $or: [
+        { scheduledAt: { $gte: from, $lt: to } },
+        { publishedAt: { $gte: from, $lt: to } },
+        { status: { $in: ['draft', 'failed'] }, scheduledAt: null, createdAt: { $gte: from, $lt: to } },
+      ],
+    })
+      .select('id content youtubeTitle status platforms mediaUrls youtubeThumbnail scheduledAt publishedAt createdAt platformResults.platform platformResults.status platformResults.permalinkUrl platformResults.platformPostId')
+      .sort({ scheduledAt: 1, publishedAt: 1, createdAt: 1 })
+      .limit(1500)
+      .lean();
+
+    const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    const byDay = {};
+    for (const p of posts) {
+      const when = p.status === 'published' || p.status === 'failed'
+        ? (p.publishedAt || p.scheduledAt || p.createdAt)
+        : (p.scheduledAt || p.createdAt);
+      if (!when || when < from || when >= to) continue;
+      const key = dayKey(new Date(when));
+      (byDay[key] = byDay[key] || []).push({
+        id:           p.id,
+        content:      (p.content || '').slice(0, 280),
+        youtubeTitle: p.youtubeTitle || null,
+        status:       p.status,
+        platforms:    p.platforms || [],
+        thumbnail:    p.youtubeThumbnail || (p.mediaUrls || []).find((u) => !/\.(mp4|mov|webm|avi|mkv)(\?|$)/i.test(u)) || null,
+        hasVideo:     (p.mediaUrls || []).some((u) => /\.(mp4|mov|webm|avi|mkv)(\?|$)/i.test(u)),
+        mediaCount:   (p.mediaUrls || []).length,
+        at:           when,
+        scheduledAt:  p.scheduledAt || null,
+        publishedAt:  p.publishedAt || null,
+        results:      (p.platformResults || []).map((r) => ({ platform: r.platform, status: r.status, permalinkUrl: r.permalinkUrl || null, platformPostId: r.platformPostId || null })),
+      });
+    }
+    res.json(byDay);
+  } catch (error) {
+    logger.error('Failed to load calendar', error);
+    res.status(500).json({ detail: 'Failed to load calendar' });
+  }
+});
+
 router.get('/:postId', authMiddleware, async (req, res) => {
   try {
     const post = await Post.findOne({ id: req.params.postId, userId: req.user.id }).select('-_id -__v');

@@ -665,19 +665,50 @@ const setYouTubeThumbnailWhenReady = async (youtubeApi, videoId, thumbUrl) => {
   return false;
 };
 
+// 🆕 Best-effort link to the live post, saved with the result ("View on YouTube" etc. in the UI).
+//    Never throws — a missing link must not turn a successful publish into a failure.
+const graphPermalink = async (id, token, field) => {
+  try {
+    const res = await axios.get(`https://graph.facebook.com/v19.0/${id}`, { params: { fields: field, access_token: token }, timeout: 8000 });
+    return res.data?.[field] || null;
+  } catch { return null; }
+};
+const resolvePermalinks = async (account, result) => {
+  const platform = String(account.platform || '').toLowerCase();
+  const id = result.postId;
+  try {
+    if (platform === 'youtube' && id) return { url: `https://www.youtube.com/watch?v=${id}`, pages: result.pages || [] };
+    if ((platform === 'twitter' || platform === 'x') && id) return { url: `https://x.com/i/web/status/${id}`, pages: result.pages || [] };
+    if (platform === 'facebook' || platform === 'instagram') {
+      const field = platform === 'facebook' ? 'permalink_url' : 'permalink';
+      const pages = await Promise.all((result.pages || []).map(async (pg) => {
+        if (pg.status !== 'published' || !pg.postId) return pg;
+        const acctPage = (account.pages || []).find((p) => p.pageId === pg.pageId);
+        const token = acctPage?.pageAccessToken ? decrypt(acctPage.pageAccessToken) : null;
+        const url = token ? await graphPermalink(pg.postId, token, field) : null;
+        return { ...pg, permalinkUrl: url };
+      }));
+      return { url: pages.find((p) => p.permalinkUrl)?.permalinkUrl || null, pages };
+    }
+  } catch { /* ignore */ }
+  return { url: null, pages: result.pages || [] };
+};
+
 const publishPostToPlatforms = async (post, accounts) => {
   const platformResults = [];
 
   for (const account of accounts) {
     try {
       const result = await publishToAccount(account, post);
+      const links  = await resolvePermalinks(account, result);
       platformResults.push({
         platform:       account.platform,
         accountId:      account.accountId,
         platformPostId: result.postId,
         status:         'published',
         publishedAt:    new Date(),
-        pages:          result.pages || [],
+        permalinkUrl:   links.url,
+        pages:          links.pages,
       });
     } catch (error) {
       logger.error(`❌ Failed to publish to ${account.platform}`, error.message);

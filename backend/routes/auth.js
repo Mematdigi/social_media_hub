@@ -20,79 +20,161 @@ const formatUser = (user) => ({
   createdAt: user.createdAt.toISOString()
 });
 
+// ════════════════════════════════════════════════════════════
+// 🆕 Two-step verification (email code) — services/otpService.js
+//
+//   Sign-up:  POST /register  {name,email,password}           → { otpRequired, challengeId, email, … }
+//             POST /verify-otp {challengeId, code}             → { token, user }   (account is created here)
+//   Login:    POST /login     {email,password,deviceToken?}    → { otpRequired, … }  or { token, user } on a remembered device
+//             POST /verify-otp {challengeId, code, rememberDevice} → { token, user, deviceToken? }
+//   Both:     POST /resend-otp {challengeId}                   → new code (60 s cooldown)
+//
+// TWO_FACTOR_ENABLED=false in .env turns codes off (sign-up / login work like before).
+// Wrong codes return 400 (not 401) so the app doesn't treat them as an expired session.
+// ════════════════════════════════════════════════════════════
+const otp = require('../services/otpService');
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
+
+// Emails were saved as typed before — find them regardless of upper/lower case
+const findUserByEmail = async (email) => {
+  const clean = String(email || '').trim();
+  if (!clean) return null;
+  return (await User.findOne({ email: clean }))
+    || (await User.findOne({ email: clean.toLowerCase() }))
+    || User.findOne({ email: { $regex: `^${escapeRegex(clean)}$`, $options: 'i' } });
+};
+
+const issueSession = (user) => jwt.sign({ user_id: user.id }, JWT_SECRET, { expiresIn: JWT_EXPIRATION });
+
+const sendOtpError = (res, err, fallback) => {
+  if (err instanceof otp.OtpError) return res.status(err.status).json({ detail: err.message, ...err.extra });
+  logger.error(fallback, err);
+  return res.status(500).json({ detail: fallback });
+};
+
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
   try {
-    const { name, email, password } = req.body;
-    
+    const name = String(req.body?.name || '').trim().slice(0, 80);
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+
+    if (!name) return res.status(400).json({ detail: 'Name is required' });
+    if (!EMAIL_RE.test(email)) return res.status(400).json({ detail: 'Enter a valid email address' });
+    if (password.length < 6) return res.status(400).json({ detail: 'Password must be at least 6 characters' });
+
     logger.info('🔐', `Registration attempt for ${email}`);
-    
-    // Check if user exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
+    if (await findUserByEmail(email)) {
       return res.status(400).json({ detail: 'Email already registered' });
     }
-    
-    // Hash password
+
     const hashedPassword = await bcrypt.hash(password, 12);
-    
-    // Create user
-    const userId = uuidv4();
-    const user = new User({
-      id: userId,
-      name,
-      email,
-      password: hashedPassword,
-      avatar: '',
-      role: 'admin',
-      createdAt: new Date()
+
+    // Codes switched off → create the account straight away (old behaviour)
+    if (!otp.isEnabled()) {
+      const user = await new User({ id: uuidv4(), name, email, password: hashedPassword, avatar: '', role: 'admin', createdAt: new Date() }).save();
+      logger.success(`User registered: ${email}`);
+      return res.status(201).json({ token: issueSession(user), user: formatUser(user) });
+    }
+
+    const challenge = await otp.startChallenge({
+      purpose: 'register', email, name, passwordHash: hashedPassword, ip: clientIp(req), userAgent: req.headers['user-agent'],
     });
-    
-    await user.save();
-    
-    // Generate token
-    const token = jwt.sign({ user_id: userId }, JWT_SECRET, { expiresIn: JWT_EXPIRATION });
-    
-    logger.success(`User registered: ${email}`);
-    
-    res.status(201).json({
-      token,
-      user: formatUser(user)
-    });
+    res.status(202).json(challenge);
   } catch (error) {
-    logger.error('Registration failed', error);
-    res.status(500).json({ detail: 'Registration failed' });
+    sendOtpError(res, error, 'Registration failed');
   }
 });
 
 // POST /api/auth/login
 router.post('/login', async (req, res) => {
   try {
-    const { email, password } = req.body;
-    
+    const email = String(req.body?.email || '').trim();
+    const password = String(req.body?.password || '');
+    const deviceToken = req.body?.deviceToken;
+
     logger.info('🔐', `Login attempt for ${email}`);
-    
-    const user = await User.findOne({ email });
-    if (!user) {
+    const user = await findUserByEmail(email);
+    if (!user || !password || !(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({ detail: 'Invalid email or password' });
     }
-    
-    const isValidPassword = await bcrypt.compare(password, user.password);
-    if (!isValidPassword) {
-      return res.status(401).json({ detail: 'Invalid email or password' });
+
+    // Codes off, or a device the user chose to remember → sign in now
+    if (!otp.isEnabled() || await otp.isTrustedDevice(user, deviceToken)) {
+      await User.updateOne({ id: user.id }, { $set: { lastLoginAt: new Date() } });
+      logger.success(`User logged in: ${email}${otp.isEnabled() ? ' (remembered device)' : ''}`);
+      return res.json({ token: issueSession(user), user: formatUser(user) });
     }
-    
-const token = jwt.sign({ user_id: user.id }, JWT_SECRET, { expiresIn: '7d' });
-    
-    logger.success(`User logged in: ${email}`);
-    
-    res.json({
-      token,
-      user: formatUser(user)
+
+    const challenge = await otp.startChallenge({
+      purpose: 'login', email: user.email, userId: user.id, name: user.name, ip: clientIp(req), userAgent: req.headers['user-agent'],
     });
+    res.status(202).json(challenge);
   } catch (error) {
-    logger.error('Login failed', error);
-    res.status(500).json({ detail: 'Login failed' });
+    sendOtpError(res, error, 'Login failed');
+  }
+});
+
+// POST /api/auth/verify-otp
+router.post('/verify-otp', async (req, res) => {
+  try {
+    const { challengeId, code, rememberDevice } = req.body || {};
+    const ch = await otp.verify(challengeId, code);
+
+    let user;
+    if (ch.purpose === 'register') {
+      // someone may have registered the same email while this code was open
+      if (await findUserByEmail(ch.email)) return res.status(400).json({ detail: 'Email already registered — please sign in.', restart: true });
+      user = await new User({
+        id: uuidv4(),
+        name: ch.pendingUser?.name || ch.email.split('@')[0],
+        email: ch.email,
+        password: ch.pendingUser?.passwordHash,
+        avatar: '',
+        role: 'admin',
+        createdAt: new Date(),
+        emailVerified: true,
+        emailVerifiedAt: new Date(),
+        lastLoginAt: new Date(),
+      }).save();
+      logger.success(`User registered (email verified): ${ch.email}`);
+    } else {
+      user = await User.findOne({ id: ch.userId });
+      if (!user) return res.status(400).json({ detail: 'Account not found. Please sign in again.', restart: true });
+      await User.updateOne({ id: user.id }, { $set: { emailVerified: true, emailVerifiedAt: user.emailVerifiedAt || new Date(), lastLoginAt: new Date() } });
+      logger.success(`User logged in (code verified): ${user.email}`);
+    }
+
+    const body = { token: issueSession(user), user: formatUser(user) };
+    if (rememberDevice === true || rememberDevice === 'true') {
+      body.deviceToken = await otp.issueDeviceToken(user.id, req.headers['user-agent']);
+    }
+    res.status(ch.purpose === 'register' ? 201 : 200).json(body);
+  } catch (error) {
+    sendOtpError(res, error, 'Verification failed');
+  }
+});
+
+// POST /api/auth/resend-otp
+router.post('/resend-otp', async (req, res) => {
+  try {
+    res.json(await otp.resend(req.body?.challengeId));
+  } catch (error) {
+    sendOtpError(res, error, 'Could not resend the code');
+  }
+});
+
+// POST /api/auth/forget-devices — sign out "remembered" devices (next login asks for a code again)
+router.post('/forget-devices', authMiddleware, async (req, res) => {
+  try {
+    await otp.forgetAllDevices(req.user.id);
+    res.json({ message: 'Remembered devices cleared' });
+  } catch (error) {
+    logger.error('Failed to clear devices', error);
+    res.status(500).json({ detail: 'Failed to clear devices' });
   }
 });
 
@@ -143,6 +225,7 @@ router.post('/delete-account', authMiddleware, async (req, res) => {
       Analytics.deleteMany({ userId }),
       AgentSession.deleteMany({ userId }),
       ContentReport.deleteMany({ userId }),
+      require('../models/OtpChallenge').deleteMany({ email: String(user.email).toLowerCase() }), // 🆕
     ]);
     await User.deleteOne({ id: userId });
 

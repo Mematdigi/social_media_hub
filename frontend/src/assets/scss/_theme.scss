@@ -487,10 +487,17 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
+<<<<<<< HEAD
+  height: 2.75rem;
+  padding: 0 0.875rem;
+  border-radius: 0.875rem;
+  font-size: 0.9375rem;
+=======
   height: 2.625rem;
   padding: 0 0.75rem;
   border-radius: 0.75rem;
   font-size: 0.875rem;
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   font-weight: 500;
   color: rgb(var(--ink-600));
   transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
@@ -506,8 +513,13 @@
   &.is-active {
     color: rgb(var(--brand-700));
     font-weight: 600;
+<<<<<<< HEAD
+    background: linear-gradient(90deg, #EDE9FE 0%, #F3E8FF 55%, #FCE7F3 100%);
+    box-shadow: 0 6px 16px -10px rgb(124 58 237 / 0.45);
+=======
     background: var(--grad-soft);
     box-shadow: inset 0 0 0 1px rgb(var(--brand-100));
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
     svg { color: rgb(var(--brand-600)); }
 

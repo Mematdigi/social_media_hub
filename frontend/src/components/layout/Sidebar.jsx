@@ -1,6 +1,11 @@
 import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
+<<<<<<< HEAD
+import { LayoutDashboard, AtSign, FileText, Calendar, Inbox, BarChart3, ChevronLeft, ChevronRight, LogOut, Sparkles, Crown, ShieldCheck, X, ArrowRight } from 'lucide-react';
+import { PlatformIcon } from '../accounts/PlatformIcon';
+=======
 import { LayoutDashboard, Link2, FileText, Calendar, Inbox, BarChart3, ChevronLeft, ChevronRight, LogOut, Sparkles, Bot, Crown, ShieldCheck, X } from 'lucide-react';
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import { useAuth } from '../../context/AuthContext';
 import { useAccounts } from '../../context/AccountsContext';
 import { getPlatformConfig } from '../../utils/platformConfig';
@@ -9,9 +14,15 @@ import { preloadRoute } from '../../routes/lazyPages';
 
 export const navItems = [
   { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+<<<<<<< HEAD
+  { path: '/accounts', icon: AtSign, label: 'Accounts' },
+  { path: '/posts', icon: FileText, label: 'Posts' },
+  { path: '/agent', icon: Sparkles, label: 'AI Agent' },
+=======
   { path: '/accounts', icon: Link2, label: 'Accounts' },
   { path: '/posts', icon: FileText, label: 'Posts' },
   { path: '/agent', icon: Bot, label: 'AI Agent' },
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   { path: '/scheduler', icon: Calendar, label: 'Scheduler' },
   { path: '/inbox', icon: Inbox, label: 'Inbox', showBadge: true },
   { path: '/analytics', icon: BarChart3, label: 'Analytics' },
@@ -47,7 +58,10 @@ export const Sidebar = ({
     navigate('/login');
   };
 
+<<<<<<< HEAD
+=======
   const displayedAccounts = accounts.slice(0, 5);
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   const items = [...navItems, ...(credits?.isAdmin ? [adminItem] : [])];
 
   return (
@@ -99,7 +113,11 @@ export const Sidebar = ({
         )}
       </div>
 
+<<<<<<< HEAD
+      {/* Collapse Button (tablet / desktop) — circle on the header's right edge */}
+=======
       {/* Collapse Button (tablet / desktop) */}
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       {!isMobile && (
         <button
           type="button"
@@ -108,10 +126,17 @@ export const Sidebar = ({
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-expanded={!collapsed}
           aria-controls="app-sidebar"
+<<<<<<< HEAD
+          className="flex absolute -right-3.5 top-[calc(env(safe-area-inset-top)+1.125rem)] z-10 w-7 h-7 rounded-full bg-white border border-slate-200 shadow-sm items-center justify-center text-slate-500 hover:text-indigo-600 hover:border-indigo-200 transition-colors"
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+=======
           className="flex absolute -right-3 top-[3.25rem] z-10 w-6 h-6 rounded-full bg-white border border-slate-200 shadow-sm items-center justify-center text-slate-500 hover:text-slate-900 hover:border-slate-300 transition-colors"
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {collapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
         </button>
       )}
 
@@ -147,6 +172,49 @@ export const Sidebar = ({
         ))}
       </nav>
 
+<<<<<<< HEAD
+      {/* Connected platforms */}
+      {!collapsed && !isMobile && accounts.length > 0 && (() => {
+        const platforms = [...new Set(accounts.map((a) => a.platform))];
+        const shown = platforms.slice(0, 4);
+        const more = accounts.length - shown.length;
+        return (
+          <NavLink to="/accounts" onClick={onNavigate} className="[@media(max-height:820px)]:hidden relative mx-3 mb-2.5 px-3.5 py-3 rounded-2xl bg-slate-50/80 ring-1 ring-inset ring-slate-200/70 hover:ring-indigo-200 transition shrink-0 block">
+            <p className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-100" /> Connected
+            </p>
+            <div className="mt-2.5 flex items-center gap-2">
+              {shown.map((p) => (
+                <span key={p} className="w-7 h-7 rounded-full bg-white shadow-sm ring-1 ring-slate-200/70 inline-flex items-center justify-center" title={getPlatformConfig(p).name || p}>
+                  <PlatformIcon platform={p} size="sm" />
+                </span>
+              ))}
+              {more > 0 && <span className="text-[13px] font-semibold text-slate-600 tabular-nums">+{more}</span>}
+            </div>
+          </NavLink>
+        );
+      })()}
+
+      {/* AI credits left + Upgrade */}
+      {!collapsed && credits && !credits.unlimited && credits.balance && (
+        <div className="relative mx-3 mb-2.5 rounded-2xl p-3.5 text-white shrink-0 overflow-hidden shadow-[0_12px_30px_-12px_rgb(124_58_237/0.55)] [background:linear-gradient(140deg,#6366F1_0%,#8B5CF6_45%,#C026D3_80%,#EC4899_100%)]">
+          <span aria-hidden="true" className="pointer-events-none absolute -top-10 -right-8 w-28 h-28 rounded-full bg-white/15 blur-xl" />
+          <p className="relative text-[13px] font-semibold text-white/95">AI Credits Left</p>
+          <div className="relative mt-2 grid grid-cols-3 divide-x divide-white/20 text-center">
+            {[['post', 'Posts'], ['image', 'Images'], ['video', 'Videos']].map(([k, label]) => (
+              <div key={k} className="px-1">
+                <p className="font-heading text-xl font-bold leading-tight tabular-nums">{credits.balance[k] ?? 0}</p>
+                <p className="text-[11px] text-white/80">{label}</p>
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => { onNavigate?.(); navigate('/credits'); }}
+            className="relative mt-3 w-full h-9 inline-flex items-center justify-center gap-1.5 rounded-full bg-white/15 ring-1 ring-inset ring-white/60 text-[13px] font-semibold hover:bg-white/25 transition-colors"
+          >
+            <Crown className="w-4 h-4" /> Upgrade Plan <ArrowRight className="w-3.5 h-3.5" />
+=======
       {/* Connected Accounts Mini List */}
       {!collapsed && !isMobile && displayedAccounts.length > 0 && (
         <div className="relative mx-3 mb-2 px-3 py-3 rounded-xl border border-slate-200/80 bg-white shrink-0">
@@ -183,10 +251,41 @@ export const Sidebar = ({
             className="sh-btn-gradient mt-2.5 w-full h-9 rounded-lg text-xs font-semibold"
           >
             Upgrade
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
           </button>
         </div>
       )}
 
+<<<<<<< HEAD
+      {/* User + Logout */}
+      <div className="relative px-3 pt-1 shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        {collapsed ? (
+          <div className="flex flex-col items-center gap-1.5 pt-2 border-t border-slate-200/70">
+            <div className="w-9 h-9 rounded-full sh-grad-logo ring-2 ring-white shadow-sm flex items-center justify-center" title={user?.name}>
+              <span className="text-sm font-semibold text-white">{user?.name?.charAt(0)?.toUpperCase() || 'U'}</span>
+            </div>
+            <button type="button" data-testid="logout-btn" onClick={handleLogout} title="Logout" aria-label="Logout"
+              className="w-10 h-10 inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition-colors">
+              <LogOut className="w-[18px] h-[18px]" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 rounded-2xl bg-white ring-1 ring-slate-200/80 shadow-sm p-1.5 pl-2">
+            <div className="w-8 h-8 rounded-full sh-grad-logo flex items-center justify-center shrink-0">
+              <span className="text-sm font-semibold text-white">{user?.name?.charAt(0)?.toUpperCase() || 'U'}</span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-sm text-slate-900 truncate leading-tight" title={user?.email}>{user?.name}</p>
+              {isMobile && <p className="text-[11px] text-slate-500 truncate">{user?.email}</p>}
+            </div>
+            <span aria-hidden="true" className="w-px h-6 bg-slate-200" />
+            <button type="button" data-testid="logout-btn" onClick={handleLogout}
+              className="shrink-0 inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl text-sm font-medium text-slate-700 hover:bg-rose-50 hover:text-rose-600 transition-colors">
+              <LogOut className="w-4 h-4" /> Logout
+            </button>
+          </div>
+        )}
+=======
       {/* User */}
       <div className="relative p-3 border-t border-slate-200/70 shrink-0 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <div className={cn('flex items-center gap-3 px-2 py-2', collapsed && 'justify-center px-0')}>
@@ -217,6 +316,7 @@ export const Sidebar = ({
           <LogOut className="w-[18px] h-[18px] flex-shrink-0" />
           {!collapsed && <span>Logout</span>}
         </button>
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       </div>
     </aside>
   );

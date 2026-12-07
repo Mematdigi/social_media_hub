@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+<<<<<<< HEAD
+=======
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import { Calendar as CalendarIcon, List, Plus, Clock } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -12,6 +15,22 @@ import { Button } from '../components/ui/button';
 import { schedulerAPI, postsAPI } from '../services/api';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+<<<<<<< HEAD
+import {
+  CalendarToolbar, MonthGrid, DayAgenda, UpNext, CalendarLegend, dayKey, gridRange,
+} from '../components/scheduler/ContentCalendar';
+
+// Local time for "plan a post on this day": 10:00, or the next full hour when that is today and already past
+const planTimeFor = (key) => {
+  const [y, m, d] = key.split('-').map(Number);
+  const at = new Date(y, m - 1, d, 10, 0);
+  const now = new Date();
+  if (at <= now) { at.setTime(now.getTime()); at.setMinutes(0, 0, 0); at.setHours(at.getHours() + 1); }
+  const p = (n) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())}T${p(at.getHours())}:${p(at.getMinutes())}`;
+};
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
 export default function Scheduler() {
   const navigate = useNavigate();
@@ -19,15 +38,32 @@ export default function Scheduler() {
   const [posts, setPosts] = useState([]);
   const [calendarData, setCalendarData] = useState({});
   const [loading, setLoading] = useState(true);
+<<<<<<< HEAD
+  const [selectedDate, setSelectedDate] = useState(() => dayKey(new Date()));
+  const [currentMonth, setCurrentMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [calendarLoading, setCalendarLoading] = useState(false);
+=======
   const [selectedDate, setSelectedDate] = useState(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   const [filter, setFilter] = useState('all');
 
  
   const fetchPosts = async () => {
     try {
+<<<<<<< HEAD
+      // /api/posts returns { posts, pagination } — older servers returned a plain array
+      const response = await postsAPI.getAll({
+        ...(filter === 'all' ? {} : { status: filter }),
+        limit: 100,
+        skipLive: 'true', // list view only needs our saved posts, not live platform stats
+      });
+      const data = response.data;
+      setPosts(Array.isArray(data) ? data : Array.isArray(data?.posts) ? data.posts : []);
+=======
       const response = await postsAPI.getAll(filter === 'all' ? null : filter);
       setPosts(response.data);
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     } catch (error) {
       toast.error('Failed to load posts');
     } finally {
@@ -36,6 +72,23 @@ export default function Scheduler() {
   };
 
   const fetchCalendarData = async () => {
+<<<<<<< HEAD
+    setCalendarLoading(true);
+    try {
+      // The whole visible 6-week grid, with day boundaries in the viewer's timezone
+      const { start, end } = gridRange(currentMonth);
+      const response = await schedulerAPI.getCalendar(currentMonth.getMonth() + 1, currentMonth.getFullYear(), {
+        from: start.toISOString(),
+        to: end.toISOString(),
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+      setCalendarData(response.data && typeof response.data === 'object' && !Array.isArray(response.data) ? response.data : {});
+    } catch (error) {
+      console.error('Failed to load calendar data');
+      setCalendarData({});
+    } finally {
+      setCalendarLoading(false);
+=======
     try {
       const response = await schedulerAPI.getCalendar(
         currentMonth.getMonth() + 1,
@@ -44,6 +97,7 @@ export default function Scheduler() {
       setCalendarData(response.data);
     } catch (error) {
       console.error('Failed to load calendar data');
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     }
   };
 
@@ -79,6 +133,32 @@ export default function Scheduler() {
     }
   };
 
+<<<<<<< HEAD
+  // Month navigation; "Today" also selects today
+  const changeMonth = (month, selectToday = false) => {
+    setCurrentMonth(month);
+    if (selectToday) setSelectedDate(dayKey(new Date()));
+    else setSelectedDate(dayKey(month));
+  };
+
+  // Clicking a day of the previous / next month moves the calendar there
+  const selectDay = (key) => {
+    setSelectedDate(key);
+    const [y, m] = key.split('-').map(Number);
+    if (y !== currentMonth.getFullYear() || m - 1 !== currentMonth.getMonth()) setCurrentMonth(new Date(y, m - 1, 1));
+  };
+
+  const planPostOn = (key) => navigate('/posts/new', { state: { scheduleFor: planTimeFor(key) } });
+
+  const selectedDatePosts = calendarData[selectedDate] || [];
+
+  // Totals for the visible month only (not the overflow days of the grid)
+  const monthPrefix = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`;
+  const monthTotals = Object.entries(calendarData)
+    .filter(([k]) => k.startsWith(monthPrefix))
+    .flatMap(([, list]) => list)
+    .reduce((acc, p) => ({ ...acc, [p.status]: (acc[p.status] || 0) + 1 }), {});
+=======
   const tileContent = ({ date }) => {
     const dateStr = format(date, 'yyyy-MM-dd');
     const dayPosts = calendarData[dateStr] || [];
@@ -103,6 +183,7 @@ export default function Scheduler() {
   };
 
   const selectedDatePosts = selectedDate ? (calendarData[selectedDate] || []) : [];
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
   if (loading) return <PageWrapper title="Scheduler"><PageLoader /></PageWrapper>;
 
@@ -146,6 +227,25 @@ export default function Scheduler() {
       />
 
       {view === 'calendar' ? (
+<<<<<<< HEAD
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_22rem] gap-4 sm:gap-6 items-start">
+          <div className="min-w-0 space-y-4">
+            <CalendarToolbar month={currentMonth} onMonthChange={changeMonth} totals={monthTotals} busy={calendarLoading} />
+            <div className="sh-card overflow-hidden">
+              <MonthGrid
+                month={currentMonth}
+                data={calendarData}
+                selected={selectedDate}
+                onSelect={selectDay}
+                onCreate={planPostOn}
+              />
+              <CalendarLegend />
+            </div>
+          </div>
+          <div className="min-w-0 space-y-4 xl:sticky xl:top-6">
+            <DayAgenda dateKey={selectedDate} posts={selectedDatePosts} onPublish={handlePublish} onCreate={planPostOn} />
+            <UpNext data={calendarData} onSelect={selectDay} />
+=======
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6 items-start">
           <div className="lg:col-span-2">
             <div className="sh-card p-3 sm:p-6">
@@ -215,6 +315,7 @@ export default function Scheduler() {
                 )}
               </div>
             </div>
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
           </div>
         </div>
       ) : (

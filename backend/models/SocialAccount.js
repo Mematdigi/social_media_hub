@@ -25,6 +25,23 @@ const socialAccountSchema = new mongoose.Schema({
   followers:      { type: Number, default: 0 },
   connectedAt:    { type: Date, default: Date.now },
 
+<<<<<<< HEAD
+  // 🆕 Last analytics sync for this account (shown on the Analytics page)
+  //   status: 'ok' | 'needs_permission' | 'error' | 'unsupported'
+  insights: {
+    status:   { type: String, default: null },
+    message:  { type: String, default: '' },
+    syncedAt: { type: Date,   default: null },
+  },
+  // 🆕 Last inbox sync for this account
+  inboxSync: {
+    status:   { type: String, default: null },
+    message:  { type: String, default: '' },
+    syncedAt: { type: Date,   default: null },
+  },
+
+=======
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   // ── NEW: Facebook Pages this account manages ──────────────
   pages: [{
     pageId:          { type: String, required: true },  // e.g. "364011614307982"

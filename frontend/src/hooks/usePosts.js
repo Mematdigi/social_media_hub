@@ -130,7 +130,13 @@ export const usePosts = () => {
       // Refresh list if anything new came in
       if (response.data.total > 0) {
         const refreshed = await postsAPI.getAll();
+<<<<<<< HEAD
+        const data = refreshed.data;
+        setPosts(Array.isArray(data) ? data : Array.isArray(data?.posts) ? data.posts : []);
+        if (data?.pagination) setPagination(data.pagination);
+=======
         setPosts(refreshed.data);
+>>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       }
       return response.data; // { total, message, results }
     } catch (err) {
