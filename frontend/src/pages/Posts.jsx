@@ -13,10 +13,7 @@ import { PageLoader } from '../components/common/Loader';
 import { Button } from '../components/ui/button';
 import { usePosts } from '../hooks/usePosts';
 import { accountsAPI } from '../services/api';
-<<<<<<< HEAD
 import { getPostUrl, viewOnLabel } from '../utils/postLinks';
-=======
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import { toast } from 'sonner';
 import {postsAPI } from '../services/api'; // ✨ THE FIX: Import postsAPI directly
 
@@ -501,7 +498,6 @@ const loadPostsTargetedData = useCallback(async () => {
                               </div>
                             )}
                             
-<<<<<<< HEAD
                             {/* 🆕 Open the live post on the platform (YouTube, Facebook page(s), Instagram, X…) */}
                             {res.status === 'published' && (() => {
                               const pageLinks = (res.pages || [])
@@ -523,13 +519,6 @@ const loadPostsTargetedData = useCallback(async () => {
                                 </div>
                               );
                             })()}
-=======
-                            {res.permalinkUrl && (
-                              <a href={res.permalinkUrl} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 w-fit">
-                                <ExternalLink className="w-3 h-3" /> View live post
-                              </a>
-                            )}
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                           </div>
                         );
                       })
@@ -547,7 +536,6 @@ const loadPostsTargetedData = useCallback(async () => {
 
           {totalPages > 1 && (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4">
-<<<<<<< HEAD
               <p className="text-sm text-slate-500 bg-white border border-slate-200 h-10 inline-flex items-center gap-1.5 px-4 rounded-xl shadow-sm tabular-nums whitespace-nowrap">
                 <span>Page</span>
                 <span className="text-slate-900 font-bold">{currentPage}</span>
@@ -556,10 +544,6 @@ const loadPostsTargetedData = useCallback(async () => {
                 <span className="w-px h-4 bg-slate-200 mx-2" aria-hidden="true" />
                 <span>Total results:</span>
                 <span className="text-slate-900 font-semibold">{totalItems}</span>
-=======
-              <p className="text-sm text-slate-500 bg-white border border-slate-200 h-10 inline-flex items-center px-4 rounded-xl shadow-sm tabular-nums">
-                Page <span className="text-slate-900 font-bold">{currentPage}</span> of <span className="text-slate-900 font-bold">{totalPages}</span> <span className="text-slate-400 mx-1">|</span> Total Results: {totalItems}
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
               </p>
               <div className="flex gap-2">
                 <Button variant="outline" className="px-4" onClick={() => setCurrentPage(p => Math.max(p - 1, 1))} disabled={currentPage === 1 || localLoading}>
