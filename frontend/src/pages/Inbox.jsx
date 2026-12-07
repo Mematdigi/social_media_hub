@@ -13,23 +13,16 @@ import {
   SlidersHorizontal,
   X,
   ChevronRight,
-<<<<<<< HEAD
   ExternalLink,
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-=======
-} from 'lucide-react';
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { PlatformIcon } from '../components/accounts/PlatformIcon';
 import { PageLoader } from '../components/common/Loader';
 import { Button } from '../components/ui/button';
-<<<<<<< HEAD
 import { viewOnLabel } from '../utils/postLinks';
-=======
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 import { Textarea } from '../components/ui/textarea';
 import { inboxAPI } from '../services/api';
 import { useAccounts } from '../context/AccountsContext';
@@ -252,7 +245,6 @@ const ThreadView = ({ message, replyContent, setReplyContent, onReply, sending, 
         <p className="font-semibold text-slate-900 text-sm sm:text-[0.9375rem] truncate">{message.senderName}</p>
         <p className="text-xs text-slate-500 truncate">{message.senderHandle}</p>
       </div>
-<<<<<<< HEAD
       {message.permalink && (
         <a
           href={message.permalink}
@@ -265,8 +257,6 @@ const ThreadView = ({ message, replyContent, setReplyContent, onReply, sending, 
           <ExternalLink className="w-4 h-4" />
         </a>
       )}
-=======
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       <PlatformIcon platform={message.platform} size="sm" showBackground className="flex-shrink-0 !rounded-lg" />
     </div>
 
@@ -276,7 +266,6 @@ const ThreadView = ({ message, replyContent, setReplyContent, onReply, sending, 
       {message.postPreview && (
         <div className="p-3 sm:p-4 rounded-xl bg-white border border-slate-200/80 border-l-[3px] border-l-slate-300">
           <p className="sh-eyebrow mb-1">
-<<<<<<< HEAD
             {message.platform === 'youtube' ? 'On your video' : 'On your post'}{message.pageName ? ` · ${message.pageName}` : ''}
           </p>
           <p className="text-sm text-slate-600 leading-relaxed break-words">{message.postPreview}</p>
@@ -285,21 +274,12 @@ const ThreadView = ({ message, replyContent, setReplyContent, onReply, sending, 
               <ExternalLink className="w-3.5 h-3.5" /> {viewOnLabel(message.platform)}
             </a>
           )}
-=======
-            In reply to your post
-          </p>
-          <p className="text-sm text-slate-600 leading-relaxed">{message.postPreview}</p>
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
         </div>
       )}
 
       {/* Message bubble */}
       <div className="max-w-[44rem] bg-white rounded-2xl rounded-tl-md border border-slate-200/80 shadow-card p-4 sm:p-5">
-<<<<<<< HEAD
         <p className="text-slate-800 leading-relaxed text-sm sm:text-[0.9375rem] whitespace-pre-line break-words">{message.content}</p>
-=======
-        <p className="text-slate-800 leading-relaxed text-sm sm:text-[0.9375rem]">{message.content}</p>
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
         <p className="text-xs text-slate-400 mt-3">
           {format(new Date(message.receivedAt), 'MMMM d, yyyy · h:mm a')}
         </p>
@@ -314,7 +294,6 @@ const ThreadView = ({ message, replyContent, setReplyContent, onReply, sending, 
               Your reply sent
             </p>
           </div>
-<<<<<<< HEAD
           <p className="text-sm text-white leading-relaxed whitespace-pre-line break-words">{message.replyContent}</p>
         </div>
       )}
@@ -324,11 +303,6 @@ const ThreadView = ({ message, replyContent, setReplyContent, onReply, sending, 
           <Check className="w-3.5 h-3.5" /> You already replied on {message.platform === 'youtube' ? 'YouTube' : message.platform === 'instagram' ? 'Instagram' : 'Facebook'}
         </p>
       )}
-=======
-          <p className="text-sm text-white leading-relaxed">{message.replyContent}</p>
-        </div>
-      )}
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     </div>
 
     {/* Reply composer */}
@@ -337,27 +311,16 @@ const ThreadView = ({ message, replyContent, setReplyContent, onReply, sending, 
         <Textarea
           value={replyContent}
           onChange={(e) => setReplyContent(e.target.value)}
-<<<<<<< HEAD
           placeholder={`Reply publicly on ${message.platform === 'youtube' ? 'YouTube' : message.platform === 'instagram' ? 'Instagram' : 'Facebook'}…`}
           maxLength={2000}
-=======
-          placeholder="Type your reply…"
-          maxLength={500}
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
           className="w-full min-h-[72px] sm:min-h-[84px] bg-slate-50/70 focus-visible:bg-white text-sm resize-none"
         />
         <div className="flex items-center justify-between mt-3">
           <span className={cn(
             'text-xs font-medium tabular-nums',
-<<<<<<< HEAD
             replyContent.length >= 1900 ? 'text-red-500' : 'text-slate-400'
           )}>
             {replyContent.length}/2000
-=======
-            replyContent.length >= 480 ? 'text-red-500' : 'text-slate-400'
-          )}>
-            {replyContent.length}/500
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
           </span>
           <Button
             onClick={onReply}
@@ -390,11 +353,8 @@ export default function Inbox() {
   const [replyContent, setReplyContent] = useState('');
   const [unreadCount, setUnreadCount]   = useState({ total: 0, byPlatform: {} });
   const [filters, setFilters]           = useState({ platform: null, type: null, isRead: null });
-<<<<<<< HEAD
   const [accountStatus, setAccountStatus] = useState([]);   // 🆕 per-account sync status
   const [serverSyncing, setServerSyncing] = useState(false); // 🆕 background sync running on the server
-=======
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
   // Mobile navigation state
   const [mobileView, setMobileView]     = useState(MOBILE_VIEW.LIST);
@@ -405,11 +365,8 @@ export default function Inbox() {
     try {
       const res = await inboxAPI.getMessages(filters);
       setMessages(res.data.messages);
-<<<<<<< HEAD
       setAccountStatus(res.data.accounts || []);
       setServerSyncing(Boolean(res.data.syncing));
-=======
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     } catch {
       toast.error('Failed to load messages');
     } finally {
@@ -431,7 +388,6 @@ export default function Inbox() {
     fetchUnreadCount();
   }, [fetchMessages, fetchUnreadCount]);
 
-<<<<<<< HEAD
   // 🆕 While the server is fetching new comments, refresh the list every 12 s
   useEffect(() => {
     if (!serverSyncing) return undefined;
@@ -439,14 +395,11 @@ export default function Inbox() {
     return () => clearTimeout(id);
   }, [serverSyncing, fetchMessages, fetchUnreadCount]);
 
-=======
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   /* ── Handlers ──────────────────────────────── */
   const handleSync = async () => {
     setSyncing(true);
     try {
       const res = await inboxAPI.sync();
-<<<<<<< HEAD
       if (res.data.running) toast.info(res.data.message || 'Still syncing — new comments will appear shortly.');
       else {
         const problems = (res.data.results || []).filter((r) => r.status === 'needs_permission' || r.status === 'error');
@@ -457,13 +410,6 @@ export default function Inbox() {
       fetchUnreadCount();
     } catch (error) {
       toast.error(error?.response?.data?.detail || 'Sync failed');
-=======
-      toast.success(`Synced! ${res.data.newMessages} new messages`);
-      fetchMessages();
-      fetchUnreadCount();
-    } catch {
-      toast.error('Sync failed');
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     } finally {
       setSyncing(false);
     }
@@ -503,25 +449,16 @@ export default function Inbox() {
     setSending(true);
     try {
       await inboxAPI.reply(selectedMessage.id, replyContent);
-<<<<<<< HEAD
       toast.success('Reply posted');
-=======
-      toast.success('Reply sent!');
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       const updated = { ...selectedMessage, isReplied: true, replyContent };
       setSelectedMessage(updated);
       setMessages((prev) =>
         prev.map((m) => m.id === selectedMessage.id ? { ...m, isReplied: true } : m)
       );
       setReplyContent('');
-<<<<<<< HEAD
     } catch (error) {
       // the server explains what went wrong (e.g. "reconnect Facebook and approve all permissions")
       toast.error(error?.response?.data?.detail || 'Failed to send reply');
-=======
-    } catch {
-      toast.error('Failed to send reply');
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
     } finally {
       setSending(false);
     }
@@ -561,11 +498,7 @@ export default function Inbox() {
               Inbox
             </h1>
             <p className="mt-0.5 text-sm sm:text-[0.9375rem] text-slate-500 leading-tight truncate">
-<<<<<<< HEAD
               Comments from Facebook, Instagram and YouTube
-=======
-              Manage all your messages
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
             </p>
           </div>
         </motion.div>
@@ -590,7 +523,6 @@ export default function Inbox() {
         </div>
       </div>
 
-<<<<<<< HEAD
       {/* 🆕 Accounts whose comments can't be read yet */}
       {(() => {
         const attention = accountStatus.filter((a) => a.status === 'needs_permission' || a.status === 'error');
@@ -613,8 +545,6 @@ export default function Inbox() {
         );
       })()}
 
-=======
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       {/* ── Main inbox panel ─────────────────── */}
       <div className="flex-1 min-h-0 flex flex-col">
         {/*
@@ -682,15 +612,11 @@ export default function Inbox() {
               {messages.length === 0 ? (
                 <div className="sh-empty h-full">
                   <div className="sh-empty__icon"><InboxIcon /></div>
-<<<<<<< HEAD
                   <p className="sh-empty__desc !mb-3">
                     {(filters.platform || filters.type)
                       ? 'No messages match these filters'
                       : serverSyncing ? 'Fetching your latest comments…' : 'No comments yet — new comments on your posts will show up here'}
                   </p>
-=======
-                  <p className="sh-empty__desc !mb-3">No messages found</p>
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
                   {(filters.platform || filters.type) && (
                     <button
                       onClick={() => setFilters({ platform: null, type: null, isRead: null })}

@@ -133,7 +133,6 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
   const location = useLocation();
   const navigate = useNavigate();
   const composeRef = React.useRef(null);
-<<<<<<< HEAD
 
   // 🆕 Opened from the Scheduler calendar ("plan a post on this day") → pre-fill the schedule time
   React.useEffect(() => {
@@ -141,8 +140,6 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
     if (initial || !when || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(when)) return;
     if (new Date(when) > new Date()) setScheduledAt(when);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-=======
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
   const titleRef = React.useRef(postTitle);
   titleRef.current = postTitle;
   const [accountsLoaded, setAccountsLoaded] = useState(false);

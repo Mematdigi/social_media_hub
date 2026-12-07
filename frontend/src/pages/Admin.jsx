@@ -17,10 +17,6 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { adminAPI } from '../services/api';
 import { cn } from '../lib/utils';
 import AiCostsTab from '../components/admin/AiCostsTab'; // 🆕
-<<<<<<< HEAD
-=======
-import MetaTestersTab from '../components/admin/MetaTestersTab'; // 🆕 Facebook/Instagram beta testers
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
 const errorText = (error, fallback) => error?.response?.data?.detail || error?.message || fallback;
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -684,11 +680,7 @@ const SettingsTab = () => {
 };
 
 // ── Page ─────────────────────────────────────────────────────────────────────
-<<<<<<< HEAD
 const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['requests', 'Upgrade requests'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
-=======
-const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['requests', 'Upgrade requests'], ['metatesters', 'Meta testers'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
 
 const Admin = () => {
   const [tab, setTab] = useState('usage');
@@ -747,18 +739,10 @@ const Admin = () => {
       {tab === 'creators' && <CreatorsTab />}
       {tab === 'payments' && <PaymentsTab />}
       {tab === 'requests' && <RequestsTab onChanged={loadOverview} />}
-<<<<<<< HEAD
-=======
-      {tab === 'metatesters' && <MetaTestersTab />}
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
       {tab === 'users' && <UsersTab />}
       {tab === 'settings' && <SettingsTab />}
     </PageWrapper>
   );
 };
 
-<<<<<<< HEAD
 export default Admin;
-=======
-export default Admin;
->>>>>>> 2e44a9e5cf66c6c42424e1669917d55f811b7b29
