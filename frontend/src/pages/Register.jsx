@@ -8,7 +8,6 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { toast } from 'sonner';
 import OtpVerification from '../components/auth/OtpVerification';
- 
 export default function Register() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -54,14 +53,12 @@ export default function Register() {
       setLoading(false);
     }
   };
- 
   // 🆕 Step 2: check the emailed code
   const handleVerify = async (code, rememberDevice) => {
     await verifyOtp({ challengeId: challenge.challengeId, code, rememberDevice, email: challenge.loginEmail });
     toast.success('Account created successfully!');
     navigate('/dashboard');
   };
- 
   return (
     <div className="min-h-screen min-h-[100dvh] flex sh-app-bg">
       {/* Left side - Image */}
@@ -113,7 +110,6 @@ export default function Register() {
           </div>
  
           <div className="sh-card p-6 sm:p-8 shadow-pop">
- 
           {challenge ? (
             <OtpVerification
               key={challenge.challengeId}
