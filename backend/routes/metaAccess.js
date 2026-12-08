@@ -1,11 +1,12 @@
 // routes/metaAccess.js — 🆕 Facebook / Instagram beta access (mounted at /api/meta-access)
 // ─────────────────────────────────────────────────────────────────────────────
 // User:
-//   GET  /me                    → { betaMode, request } — the user's request (or null)
+//   GET  /me                    → { betaMode, canConnect, reason, request } — 🆕 canConnect = may open the Facebook login
 //   POST /request               → { facebookUsername, note } create or update the request
 // Admin (ADMIN_EMAILS):
 //   GET  /admin?status=pending  → requests (pending | invited | active | rejected | all)
 //   POST /admin/:id/status      → { status, adminNote }
+//   POST /admin/test-permissions → { allowActions } 🆕 one test API call per permission (for App Review)
 //
 // Turn the banner off once Meta approves the permissions: META_BETA_MODE=false in backend/.env
 // ─────────────────────────────────────────────────────────────────────────────
@@ -15,11 +16,12 @@ const authMiddleware = require('../middleware/auth');
 const adminOnly      = require('../middleware/adminOnly');
 const MetaTesterRequest = require('../models/MetaTesterRequest');
 const logger         = require('../utils/logger');
+const { betaMode, checkMetaAccess } = require('../services/metaAccessService'); // 🆕 the shared condition
+const { runMetaPermissionTests } = require('../services/metaPermissionTest');     // 🆕 App Review test calls
 
 const router = express.Router();
 const STATUSES = ['pending', 'invited', 'active', 'rejected'];
 
-const betaMode = () => String(process.env.META_BETA_MODE ?? 'true').trim().toLowerCase() !== 'false';
 
 // "https://www.facebook.com/suraj.kumar?ref=bookmarks" → "suraj.kumar"
 // "facebook.com/profile.php?id=1000123"                → "1000123"
@@ -53,8 +55,11 @@ const toJson = (r) => (r ? {
 // ════════════════════════════════════════════════════════════
 router.get('/me', authMiddleware, async (req, res) => {
   try {
-    const request = await MetaTesterRequest.findOne({ userId: req.user.id }).lean();
-    res.json({ betaMode: betaMode(), request: toJson(request) });
+    const [request, access] = await Promise.all([
+      MetaTesterRequest.findOne({ userId: req.user.id }).lean(),
+      checkMetaAccess(req.user),
+    ]);
+    res.json({ betaMode: betaMode(), canConnect: access.allowed, reason: access.reason, request: toJson(request) });
   } catch (error) {
     logger.error('Meta access: load failed', error.message);
     res.status(500).json({ detail: 'Could not load your Facebook access request' });
@@ -127,6 +132,19 @@ router.post('/admin/:id/status', authMiddleware, adminOnly, async (req, res) => 
   } catch (error) {
     logger.error('Meta access: status update failed', error.message);
     res.status(500).json({ detail: 'Could not update the request' });
+  }
+});
+
+// 🆕 App Review: make one test API call per permission with the admin's own connected accounts
+router.post('/admin/test-permissions', authMiddleware, adminOnly, async (req, res) => {
+  try {
+    const report = await runMetaPermissionTests(req.user.id, { allowActions: req.body?.allowActions === true });
+    const passed = report.results.filter((r) => r.ok === true).length;
+    logger.info('📘', `Meta permission test by ${req.user.email}: ${passed}/${report.results.length} passed`);
+    res.json(report);
+  } catch (error) {
+    logger.error('Meta access: permission test failed', error.message);
+    res.status(500).json({ detail: 'Could not run the permission tests' });
   }
 });
 

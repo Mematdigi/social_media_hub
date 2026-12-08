@@ -3,6 +3,8 @@ const { v4: uuidv4 }= require('uuid');
 const axios         = require('axios');
 const SocialAccount = require('../models/SocialAccount');
 const MetaTesterRequest = require('../models/MetaTesterRequest'); // 🆕 beta access
+const User          = require('../models/User');
+const { META_PLATFORMS, checkMetaAccess } = require('../services/metaAccessService'); // 🆕 who may connect Facebook/Instagram
 const PLATFORMS     = require('../config/platforms');
 const authMiddleware= require('../middleware/auth');
 const { encrypt, decrypt } = require('../utils/encryption');
@@ -381,6 +383,19 @@ router.get('/oauth/:platform', async (req, res) => {
       return res.redirect(`${getBaseUrl()}/accounts?error=invalid_platform`);
     }
 
+    // 🆕 Facebook / Instagram condition (services/metaAccessService.js):
+    //    OFF by default (everyone goes to the Facebook login, as before). With META_CONNECT_GATE=true,
+    //    only admins, META_ALLOWED_EMAILS and approved beta testers are sent to the Facebook login. Everyone else gets a clear message instead of
+    //    Facebook's "This app isn't available". The permissions asked for below are NOT changed.
+    if (META_PLATFORMS.includes(platform)) {
+      const user = await User.findOne({ id: user_id }).lean();
+      const access = await checkMetaAccess(user);
+      if (!access.allowed) {
+        logger.info(`📘 ${platform} connect blocked for ${user?.email || user_id}: ${access.reason}`);
+        return sendPopupMessage(res, platform, false, 'Beta access needed - click Get access on the card');
+      }
+    }
+
     const credentials = OAUTH_CREDENTIALS[platform];
 
     if (!credentials?.clientId) {
@@ -411,7 +426,7 @@ router.get('/oauth/:platform', async (req, res) => {
         `client_id=${credentials.clientId}` +
         `&redirect_uri=${encodeURIComponent(redirectUri)}` +
         permissionParam +                                   // 🆕 was: `&scope=${encodeURIComponent(scope)}` +
-        `&state=${state}` +
+        `&state=${encodeURIComponent(state)}` +            // 🆕 base64 can contain + / = → must be encoded
         `&response_type=code` +
         `&auth_type=rerequest`;
 

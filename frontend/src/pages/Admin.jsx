@@ -17,6 +17,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { adminAPI } from '../services/api';
 import { cn } from '../lib/utils';
 import AiCostsTab from '../components/admin/AiCostsTab'; // 🆕
+import MetaTestersTab from '../components/admin/MetaTestersTab'; // 🆕 Facebook/Instagram beta testers
 
 const errorText = (error, fallback) => error?.response?.data?.detail || error?.message || fallback;
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -680,7 +681,7 @@ const SettingsTab = () => {
 };
 
 // ── Page ─────────────────────────────────────────────────────────────────────
-const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['requests', 'Upgrade requests'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
+const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['requests', 'Upgrade requests'], ['metatesters', 'Meta testers'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
 
 const Admin = () => {
   const [tab, setTab] = useState('usage');
@@ -739,6 +740,7 @@ const Admin = () => {
       {tab === 'creators' && <CreatorsTab />}
       {tab === 'payments' && <PaymentsTab />}
       {tab === 'requests' && <RequestsTab onChanged={loadOverview} />}
+      {tab === 'metatesters' && <MetaTestersTab />}
       {tab === 'users' && <UsersTab />}
       {tab === 'settings' && <SettingsTab />}
     </PageWrapper>

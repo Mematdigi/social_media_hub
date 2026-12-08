@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { Check, Copy, ExternalLink, Loader2, Send, X } from 'lucide-react';
 import { metaAccessAPI } from '../../services/api';
 import { cn } from '../../lib/utils';
+import MetaPermissionTest from './MetaPermissionTest'; // 🆕 App Review test calls
 
 const META_APP_ID = process.env.REACT_APP_META_APP_ID || '1108979541367564';
 const ROLES_URL = `https://developers.facebook.com/apps/${META_APP_ID}/roles/roles/`;
@@ -61,6 +62,8 @@ const MetaTestersTab = () => {
 
   return (
     <div>
+      <MetaPermissionTest />
+
       <div className="mb-4 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 text-sm text-slate-700">
         <p className="font-semibold text-slate-900">How to add a tester (about 30 seconds)</p>
         <ol className="mt-1 list-decimal space-y-0.5 pl-5">

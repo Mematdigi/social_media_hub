@@ -10,6 +10,9 @@
 //   3. accept our invite                     (developers.facebook.com/requests)
 //   4. connect Facebook in SocialHub
 // The user always sees their request status. Hidden when META_BETA_MODE=false.
+// 🆕 Condition: users who can't connect yet (not admin / not an approved tester) get this dialog
+//    when they click Connect, instead of Facebook's "This app isn't available" page.
+//    The backend checks the same thing (services/metaAccessService.js).
 // ─────────────────────────────────────────────────────────────────────────────
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -24,8 +27,10 @@ const APP_NAME = 'Socail Hub memat digi'; // the name testers see on developers.
 
 // One request shared by the Facebook and Instagram cards
 let cache = null;
-const loadStatus = (force = false) => {
-  if (!cache || force) cache = metaAccessAPI.me().then((r) => r.data).catch(() => ({ betaMode: false, request: null }));
+export const loadStatus = (force = false) => {
+  if (!cache || force) {
+    cache = metaAccessAPI.me().then((r) => r.data).catch(() => ({ betaMode: false, canConnect: true, request: null }));
+  }
   return cache;
 };
 
@@ -55,9 +60,12 @@ const LinkOut = ({ href, children }) => (
   </a>
 );
 
-export const MetaBetaAccess = ({ platformName = 'Facebook' }) => {
-  const [state, setState] = useState(null);   // { betaMode, request }
-  const [open, setOpen] = useState(false);
+// open / onOpenChange (optional): let PlatformCard open the dialog when Connect is clicked
+export const MetaBetaAccess = ({ platformName = 'Facebook', open: openProp, onOpenChange }) => {
+  const [state, setState] = useState(null);   // { betaMode, canConnect, reason, request }
+  const [openLocal, setOpenLocal] = useState(false);
+  const open = openProp ?? openLocal;
+  const setOpen = onOpenChange ?? setOpenLocal;
   const [username, setUsername] = useState('');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -101,9 +109,11 @@ export const MetaBetaAccess = ({ platformName = 'Facebook' }) => {
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-indigo-500" />
           <span>
             {platformName} is in Meta review.{' '}
-            {info
-              ? <span className={cn('rounded-full px-1.5 py-0.5 font-semibold', info.tone)}>{info.label}</span>
-              : 'Beta testers can connect now.'}{' '}
+            {state.canConnect && !info
+              ? <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700">You can connect</span>
+              : info
+                ? <span className={cn('rounded-full px-1.5 py-0.5 font-semibold', info.tone)}>{info.label}</span>
+                : 'Beta testers can connect now.'}{' '}
             <button type="button" onClick={() => setOpen(true)} className="font-semibold text-indigo-600 hover:underline">
               {request ? 'View steps' : 'Get access'}
             </button>

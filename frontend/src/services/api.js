@@ -290,6 +290,7 @@ export const metaAccessAPI = {
   request: (data) => api.post('/meta-access/request', data),
   adminList: (status = 'pending') => api.get('/meta-access/admin', { params: { status } }),
   adminSetStatus: (id, status, adminNote = '') => api.post(`/meta-access/admin/${id}/status`, { status, adminNote }),
+  adminTestPermissions: (allowActions = false) => api.post('/meta-access/admin/test-permissions', { allowActions }, { timeout: 120000 }), // 🆕
 };
 
 // Scheduler API
