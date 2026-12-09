@@ -128,6 +128,12 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
   
   // ✨ FIX: Strict locking state to completely prevent double-click publishing
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // 🆕 Duplicate-post protection: a ref blocks a second click before React re-renders,
+  //    and one id per form lets the server ignore the same submit sent twice.
+  const submitLockRef = React.useRef(false);
+  const clientRequestIdRef = React.useRef(
+    (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 
   // 🆕 Server media retention (when uploaded files are deleted from the server)
   const [mediaRetention, setMediaRetention] = useState(() => retentionFromPost(initial));
@@ -448,32 +454,38 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
     e.preventDefault();
 
     // ✨ FIX: Strict locking to prevent double-click API spam
-    if (isSubmitting || loading) return;
+    if (submitLockRef.current || isSubmitting || loading) return;
+    submitLockRef.current = true;
     setIsSubmitting(true);
 
     if (!content.trim() && !postTitle.trim()) {
       toast.error('Please write some content or a title');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
     if (selectedAccounts.length === 0) {
       toast.error('Please select at least one destination account');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
     if (isYoutubeSelected && !postTitle.trim()) {
       toast.error('A Post Title is required to publish to YouTube');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
     if (isSnapchatSelected && mediaUrls.length !== 1) {
       toast.error('Snapchat needs exactly one image or one video');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
     if (scheduledAt && new Date(scheduledAt) < new Date()) {
       toast.error('Scheduled time must be in the future');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
 
@@ -484,6 +496,7 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
     if (retentionError) {
       toast.error(retentionError);
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
 
@@ -499,6 +512,7 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
     }
 
     const formData = {
+      clientRequestId:     clientRequestIdRef.current, // 🆕 same id if this submit is sent again
       content:             finalContent,
       accountIds:          selectedAccounts,
       selectedPages,
@@ -528,6 +542,7 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
       await onSubmit(formData);
     } finally {
       setIsSubmitting(false);
+      submitLockRef.current = false;
     }
   };
 

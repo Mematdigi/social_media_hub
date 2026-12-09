@@ -8,6 +8,7 @@ const SocialAccount = require('../models/SocialAccount');
 const authMiddleware = require('../middleware/auth');
 const logger = require('../utils/logger');
 const { publishPostToPlatforms } = require('../services/publishService');
+const { findRecentDuplicate, claimForPublish, accountsStillToPublish, mergeResults } = require('../services/publishGuard'); // 🆕 no double posts
 const { encrypt, decrypt } = require('../utils/encryption');
 const axios = require('axios');
 const cache = require('../services/cacheService'); // 🆕 Redis/memory cache for live platform reads
@@ -356,11 +357,13 @@ router.get('/', authMiddleware, async (req, res) => {
 
       // -- Instagram Sync --
       for (const account of igAccounts) {
-        const page = (account.pages || [])[0];
-        if (!page?.pageAccessToken) continue;
+        const page = (account.pages || [])[0] || { pageId: null, pageName: '' }; // 🆕 Instagram Login accounts have no Page
+        const igToken = page.pageAccessToken ? decrypt(page.pageAccessToken) : (account.accessToken ? decrypt(account.accessToken) : null);
+        if (!igToken) continue;
+        const igApi = igToken.startsWith('IG') ? `https://graph.instagram.com/${process.env.META_GRAPH_VERSION || 'v25.0'}` : 'https://graph.facebook.com/v19.0';
         try {
-          const igRes = await cache.cachedGet(`https://graph.facebook.com/v19.0/${account.accountId}/media`, {
-            params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count', limit: 10, access_token: decrypt(page.pageAccessToken) }
+          const igRes = await cache.cachedGet(`${igApi}/${account.accountId}/media`, {
+            params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count', limit: 10, access_token: igToken }
           });
           for (const igPost of igRes.data?.data || []) {
             igPostMetaMap[igPost.id] = { accountId: account.id, pageId: page.pageId, pageName: page.pageName, content: igPost.caption || '', mediaType: igPost.media_type || 'IMAGE', mediaUrls: igPost.media_url ? [igPost.media_url] : [], thumbnailUrl: igPost.thumbnail_url, createdTime: igPost.timestamp, permalinkUrl: igPost.permalink, likes: igPost.like_count || 0, comments: igPost.comments_count || 0 };
@@ -527,6 +530,7 @@ router.post('/', authMiddleware, async (req, res) => {
       youtubeMadeForKids = false,
       youtubeThumbnail, // 🆕 Extracted custom thumbnail URL from frontend body
       snapchatOptions,  // 🆕 Snapchat: { type: STORY | SAVED_STORY | SPOTLIGHT }
+      clientRequestId,  // 🆕 one id per form submit → a repeated request never publishes twice
     } = req.body;
 
     // ── Validation ───────────────────────────────────────────
@@ -535,6 +539,16 @@ router.post('/', authMiddleware, async (req, res) => {
     }
     if (!accountIds || accountIds.length === 0) {
       return res.status(400).json({ detail: 'At least one account must be selected' });
+    }
+
+    // 🆕 Same submit sent again (double click, or a retry after a slow video upload timed out)?
+    //    Return the post we already have instead of creating and publishing a second one.
+    const duplicate = await findRecentDuplicate({
+      userId: req.user.id, clientRequestId, content, accountIds, mediaUrls, status,
+    });
+    if (duplicate) {
+      logger.info('🛑', `Duplicate create blocked for user ${req.user.id} (post ${duplicate.id}, status ${duplicate.status})`);
+      return res.status(200).json({ ...formatPost(duplicate, []), duplicate: true });
     }
 
     // ── Server media retention (optional) ────────────────────
@@ -596,6 +610,7 @@ router.post('/', authMiddleware, async (req, res) => {
       youtubeMadeForKids:  Boolean(youtubeMadeForKids),
       youtubeThumbnail:    youtubeThumbnail   || null, // 🆕 Persisted safely into your Post Schema
       snapchatOptions:     snapchatOptions    || null, // 🆕 Snapchat post type
+      clientRequestId:     clientRequestId    || null, // 🆕 duplicate protection
       ...mediaRetention,                               // 🆕 Server media retention settings
     });
 
@@ -845,10 +860,15 @@ router.put('/:postId', authMiddleware, async (req, res) => {
         return r;
       });
 
-      const syncResult = await publishPostToPlatforms(post, accounts);
-      
+      // 🆕 Only publish where the post isn't live yet. Facebook/Instagram/X/Snapchat have no edit here,
+      //    so re-running them made a NEW post on every save. YouTube is updated in place.
+      const toPublish = accountsStillToPublish(post, accounts);
+      const syncResult = toPublish.length
+        ? await publishPostToPlatforms(post, toPublish)
+        : { platformResults: [] };
+
       // 🆕 4. Safely reconstruct the database schema response
-      post.platformResults = syncResult.platformResults.map(newRes => {
+      const rebuilt = syncResult.platformResults.map(newRes => {
         const history = historicalMap[newRes.platform.toLowerCase()];
         return {
           platform:       newRes.platform,
@@ -861,6 +881,7 @@ router.put('/:postId', authMiddleware, async (req, res) => {
           pages:          newRes.pages && newRes.pages.length > 0 ? newRes.pages : (history?.pages || [])
         };
       });
+      post.platformResults = mergeResults(post.platformResults || [], rebuilt); // keep the untouched live results
 
       await post.save();
     }
@@ -876,12 +897,21 @@ router.put('/:postId', authMiddleware, async (req, res) => {
 // ════════════════════════════════════════════════════════════
 router.post('/:postId/publish', authMiddleware, async (req, res) => {
   try {
-    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
-    if (!post) return res.status(404).json({ detail: 'Post not found' });
+    // 🆕 Atomic lock: only one request (click, or the scheduler) can move a post to "publishing"
+    const claim = await claimForPublish(req.params.postId, req.user.id);
+    if (claim.notFound) return res.status(404).json({ detail: 'Post not found' });
+    if (claim.conflict) {
+      return res.status(409).json({
+        detail: claim.conflict === 'published'
+          ? 'This post is already published. Use "Retry failed" for platforms that failed.'
+          : 'This post is already being published. Please wait a moment.',
+      });
+    }
+    const post = claim.post;
     const { selectedPages = {} } = req.body;
+    const hasPages = selectedPages && Object.keys(selectedPages).length > 0;
 
-    const accountsFull = await getAccountsForPublish(post.accountIds || [], selectedPages);
-    await Post.updateOne({ id: req.params.postId }, { status: 'publishing', updatedAt: new Date() });
+    const accountsFull = await getAccountsForPublish(post.accountIds || [], hasPages ? selectedPages : (post.selectedPages || {}));
 
     try {
       // ✨ THE FIX: Block the API until the platforms finish

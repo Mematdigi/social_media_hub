@@ -182,7 +182,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
     if (postType === 'CAROUSEL') {
       const itemIds = [];
       for (const url of urls) {
-        const itemRes  = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media`, {
+        const itemRes  = await fetch(`${igHost(pageToken)}/${igAccountId}/media`, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify({ image_url: url, is_carousel_item: true, access_token: pageToken }),
@@ -192,7 +192,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
         itemIds.push(itemData.id);
       }
 
-      const carouselRes  = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media`, {
+      const carouselRes  = await fetch(`${igHost(pageToken)}/${igAccountId}/media`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ media_type: 'CAROUSEL', children: itemIds.join(','), caption: content, access_token: pageToken }),
@@ -204,7 +204,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
 
     if (postType === 'REELS') {
       const safeUrl      = encodeURI(urls[0]);
-      const containerRes = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media`, {
+      const containerRes = await fetch(`${igHost(pageToken)}/${igAccountId}/media`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ media_type: 'REELS', video_url: safeUrl, caption: content, access_token: pageToken }),
@@ -218,7 +218,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
     }
 
     if (postType === 'IMAGE') {
-      const containerRes = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media`, {
+      const containerRes = await fetch(`${igHost(pageToken)}/${igAccountId}/media`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ image_url: urls[0], caption: content, access_token: pageToken }),
@@ -423,6 +423,11 @@ const withRetry = async (fn, maxRetries = 3, delayMs = 2000) => {
   }
 };
 
+// 🆕 Instagram Login tokens ("IG...") must use graph.instagram.com; Page tokens keep graph.facebook.com
+const igHost = (token) => (String(token || '').startsWith('IG')
+  ? `https://graph.instagram.com/${process.env.META_GRAPH_VERSION || 'v25.0'}`
+  : 'https://graph.facebook.com/v19.0');
+
 // ═══════════════════════════════════════════════════════════════
 // INSTAGRAM HELPERS
 // ═══════════════════════════════════════════════════════════════
@@ -441,7 +446,7 @@ const publishIGContainer = async (igAccountId, creationId, pageToken) => {
   const maxAttempts = 3;
 
   while (attempt <= maxAttempts) {
-    const publishRes  = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media_publish`, {
+    const publishRes  = await fetch(`${igHost(pageToken)}/${igAccountId}/media_publish`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ creation_id: creationId, access_token: pageToken }),
@@ -476,7 +481,7 @@ async function waitForMediaProcessing(containerId, accessToken, maxAttempts = 30
     await delay(10000);
 
     const response = await fetch(
-      `https://graph.facebook.com/v19.0/${containerId}?fields=status_code&access_token=${accessToken}`
+      `${igHost(accessToken)}/${containerId}?fields=status_code&access_token=${accessToken}`
     );
     const data = await response.json();
 
@@ -548,11 +553,13 @@ const publishToAccount = async (account, post) => {
   // ── Instagram Routine ──────────────────────────────────────
   if (platform === 'instagram') {
     const page = (account.pages || [])[0];
-    if (!page?.pageAccessToken) throw new Error('Instagram: page access token not found');
+    // 🆕 Connected via Facebook → Page token. Connected with Instagram Login (no Page) → the Instagram token.
+    const igToken = page?.pageAccessToken ? decrypt(page.pageAccessToken) : accessToken;
+    if (!igToken) throw new Error('Instagram: access token not found. Please reconnect Instagram.');
 
     const result = await publisher({
       accessToken,
-      pageToken: decrypt(page.pageAccessToken),
+      pageToken: igToken,
       igAccountId: account.accountId,
       content,
       mediaUrls,
@@ -562,7 +569,7 @@ const publishToAccount = async (account, post) => {
     return {
       postId: result.postId,
       status: 'published',
-      pages:  [{ pageId: page.pageId, pageName: page.pageName, postId: result.postId, status: 'published' }]
+      pages:  page ? [{ pageId: page.pageId, pageName: page.pageName, postId: result.postId, status: 'published' }] : []
     };
   }
 
@@ -670,7 +677,7 @@ const setYouTubeThumbnailWhenReady = async (youtubeApi, videoId, thumbUrl) => {
 //    Never throws — a missing link must not turn a successful publish into a failure.
 const graphPermalink = async (id, token, field) => {
   try {
-    const res = await axios.get(`https://graph.facebook.com/v19.0/${id}`, { params: { fields: field, access_token: token }, timeout: 8000 });
+    const res = await axios.get(`${igHost(token)}/${id}`, { params: { fields: field, access_token: token }, timeout: 8000 });
     return res.data?.[field] || null;
   } catch { return null; }
 };
@@ -681,6 +688,9 @@ const resolvePermalinks = async (account, result) => {
     if (platform === 'youtube' && id) return { url: `https://www.youtube.com/watch?v=${id}`, pages: result.pages || [] };
     if ((platform === 'twitter' || platform === 'x') && id) return { url: `https://x.com/i/web/status/${id}`, pages: result.pages || [] };
     if (platform === 'snapchat' && result.permalinkUrl) return { url: result.permalinkUrl, pages: [] }; // 🆕 Snapchat profile link
+    if (platform === 'instagram' && id && !(account.pages || []).length) { // 🆕 Instagram Login account (no Page)
+      return { url: await graphPermalink(id, decrypt(account.accessToken), 'permalink'), pages: [] };
+    }
     if (platform === 'facebook' || platform === 'instagram') {
       const field = platform === 'facebook' ? 'permalink_url' : 'permalink';
       const pages = await Promise.all((result.pages || []).map(async (pg) => {

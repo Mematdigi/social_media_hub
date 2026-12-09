@@ -322,6 +322,18 @@ export const PlatformCard = ({
                 <><ExternalLink className="w-4 h-4" />Connect</>
               )}
             </Button>
+            {/* 🆕 Instagram without Facebook: log in with the Instagram account itself (no Facebook Page needed) */}
+            {platform === 'instagram' && (
+              <button
+                type="button"
+                data-testid="connect-instagram-direct"
+                disabled={connecting}
+                onClick={() => connectDynamicPopup('instagram-direct')}
+                className="mt-2 w-full rounded-lg border border-pink-200 bg-pink-50/60 px-3 py-2 text-xs font-semibold text-pink-700 hover:bg-pink-50 disabled:opacity-60"
+              >
+                No Facebook Page? Log in with Instagram
+              </button>
+            )}
           </div>
         ) : (
           <div className="mt-auto pt-4">

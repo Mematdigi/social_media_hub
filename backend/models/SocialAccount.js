@@ -19,6 +19,7 @@ const socialAccountSchema = new mongoose.Schema({
   accountId:      { type: String, default: '' },
   profilePicture: { type: String, default: '' },
   accessToken:    { type: String, default: '' },
+  loginType:      { type: String, default: null }, // 🆕 'instagram' = Instagram Login (no Facebook Page)
   refreshToken:   { type: String, default: '' },
   tokenExpiry:    { type: Date, default:'' },
   isActive:       { type: Boolean, default: true },

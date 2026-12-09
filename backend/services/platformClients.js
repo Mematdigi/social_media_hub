@@ -8,6 +8,11 @@ const { decrypt } = require('../utils/encryption');
 // Meta Graph API version. Older versions are retired by Meta, so keep this recent.
 const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v25.0';
 const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
+// 🆕 Instagram Login tokens (they start with "IG") only work on graph.instagram.com.
+//    Facebook/Page tokens ("EAA...") stay on graph.facebook.com — nothing changes for them.
+const IG_GRAPH = `https://graph.instagram.com/${GRAPH_VERSION}`;
+const isInstagramToken = (token) => typeof token === 'string' && token.startsWith('IG');
+const graphBase = (token) => (isInstagramToken(token) ? IG_GRAPH : GRAPH);
 
 // ── Errors ────────────────────────────────────────────────────
 // kind: 'permission' (the user must reconnect / grant a permission), 'token' (expired token),
@@ -34,7 +39,7 @@ const classifyGraphError = (err) => {
 /** GET on the Graph API; throws PlatformError */
 const graphGet = async (path, params = {}, timeout = 15000) => {
   try {
-    const res = await axios.get(`${GRAPH}/${String(path).replace(/^\//, '')}`, { params, timeout });
+    const res = await axios.get(`${graphBase(params?.access_token)}/${String(path).replace(/^\//, '')}`, { params, timeout });
     return res.data;
   } catch (err) {
     throw classifyGraphError(err);
@@ -44,7 +49,7 @@ const graphGet = async (path, params = {}, timeout = 15000) => {
 /** POST on the Graph API; throws PlatformError */
 const graphPost = async (path, body = {}, timeout = 15000) => {
   try {
-    const res = await axios.post(`${GRAPH}/${String(path).replace(/^\//, '')}`, body, { timeout });
+    const res = await axios.post(`${graphBase(body?.access_token)}/${String(path).replace(/^\//, '')}`, body, { timeout });
     return res.data;
   } catch (err) {
     throw classifyGraphError(err);
@@ -115,6 +120,6 @@ const userMessage = (platform, err) => {
 };
 
 module.exports = {
-  GRAPH_VERSION, PlatformError, graphGet, graphPost, graphTry, facebookPages, instagramAuth,
+  GRAPH_VERSION, IG_GRAPH, isInstagramToken, graphBase, PlatformError, graphGet, graphPost, graphTry, facebookPages, instagramAuth,
   youtubeClient, classifyGoogleError, userMessage, safeDecrypt,
 };

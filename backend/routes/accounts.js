@@ -317,7 +317,12 @@ router.get('/platforms', authMiddleware, async (req, res) => {
   try {
     const userAccounts = await SocialAccount.find({ userId: req.user.id });
 
-    const result = PLATFORMS.map(platform => {
+    // 🆕 Show only the platforms that are actually integrated.
+    //    Change the list in backend/.env (no code change): ENABLED_PLATFORMS=facebook,instagram,youtube,twitter,snapchat
+    const enabled = String(process.env.ENABLED_PLATFORMS || 'facebook,instagram,youtube,twitter,snapchat')
+      .split(',').map((p) => p.trim().toLowerCase()).filter(Boolean);
+
+    const result = PLATFORMS.filter(platform => enabled.includes(platform.platform)).map(platform => {
       const matchingAccounts = userAccounts
         .filter(acc => acc.platform === platform.platform)
         .map(formatAccount);

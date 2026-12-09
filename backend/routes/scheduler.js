@@ -9,6 +9,7 @@ const User = require('../models/User'); // ✨ ADDED: User Schema to fetch publi
 const authMiddleware = require('../middleware/auth');
 const logger = require('../utils/logger');
 const { publishPostToPlatforms } = require('../services/publishService');
+const { claimForPublish, accountsStillToPublish, mergeResults } = require('../services/publishGuard'); // 🆕 no double posts
 const { encrypt, decrypt } = require('../utils/encryption');
 const axios = require('axios');
 const cache = require('../services/cacheService'); // 🆕 Redis/memory cache for live platform reads
@@ -302,11 +303,13 @@ router.get('/', authMiddleware, async (req, res) => {
 
       const igPostMetaMap = {};
       for (const account of igAccounts) {
-        const page = (account.pages || [])[0];
-        if (!page?.pageAccessToken) continue;
+        const page = (account.pages || [])[0] || { pageId: null, pageName: '' }; // 🆕 Instagram Login accounts have no Page
+        const igToken = page.pageAccessToken ? decrypt(page.pageAccessToken) : (account.accessToken ? decrypt(account.accessToken) : null);
+        if (!igToken) continue;
+        const igApi = igToken.startsWith('IG') ? `https://graph.instagram.com/${process.env.META_GRAPH_VERSION || 'v25.0'}` : 'https://graph.facebook.com/v19.0';
         try {
-          const pageToken = decrypt(page.pageAccessToken);
-          const igRes = await cache.cachedGet(`https://graph.facebook.com/v19.0/${account.accountId}/media`, { params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp', limit: 5, access_token: pageToken } });
+          const pageToken = igToken;
+          const igRes = await cache.cachedGet(`${igApi}/${account.accountId}/media`, { params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp', limit: 5, access_token: pageToken } });
           for (const igPost of igRes.data?.data || []) { igPostMetaMap[igPost.id] = { accountId: account.id, accountName: account.accountName, igUsername: account.igUsername || '', pageId: page.pageId, pageName: page.pageName, content: igPost.caption || '', mediaType: igPost.media_type || 'IMAGE', mediaUrls: igPost.media_url ? [igPost.media_url] : [], thumbnailUrl: igPost.thumbnail_url || null, createdTime: igPost.timestamp, permalinkUrl: igPost.permalink || null }; }
         } catch (err) {}
       }
@@ -712,11 +715,13 @@ router.put('/:postId', authMiddleware, async (req, res) => {
       try {
         const accounts = await getAccountsForPublish(post.accountIds || [], post.selectedPages || {});
         post.platformResults = (post.platformResults || []).map(r => { const history = historicalMap[r.platform.toLowerCase()]; if (history) { r.platformPostId = history.platformPostId; r.pages = history.pages; r.status = 'published'; } return r; });
-        const syncResult = await publishPostToPlatforms(post, accounts);
-        post.platformResults = withAttemptTimestamp(syncResult.platformResults).map(newRes => {
+        const toPublish = accountsStillToPublish(post, accounts); // 🆕 don't re-post where it's already live
+        const syncResult = toPublish.length ? await publishPostToPlatforms(post, toPublish) : { platformResults: [] };
+        const rebuilt = withAttemptTimestamp(syncResult.platformResults).map(newRes => {
           const history = historicalMap[newRes.platform.toLowerCase()];
           return { platform: newRes.platform, accountId: newRes.accountId, platformPostId: newRes.platformPostId || history?.platformPostId || null, status: newRes.status, error: newRes.error || null, publishedAt: newRes.publishedAt || history?.publishedAt || new Date(), attemptedAt: newRes.attemptedAt, permalinkUrl: newRes.permalinkUrl || history?.permalinkUrl || null, pages: newRes.pages && newRes.pages.length > 0 ? newRes.pages : (history?.pages || []) };
         });
+        post.platformResults = mergeResults(post.platformResults || [], rebuilt);
         await post.save();
       } catch (syncError) { await post.save(); }
     }
@@ -726,12 +731,14 @@ router.put('/:postId', authMiddleware, async (req, res) => {
 
 router.post('/:postId/publish', authMiddleware, async (req, res) => {
   try {
-    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
-    if (!post) return res.status(404).json({ detail: 'Post not found' });
+    const claim = await claimForPublish(req.params.postId, req.user.id); // 🆕 atomic lock
+    if (claim.notFound) return res.status(404).json({ detail: 'Post not found' });
+    if (claim.conflict) return res.status(409).json({ detail: claim.conflict === 'published' ? 'This post is already published.' : 'This post is already being published.' });
+    const post = claim.post;
     const { selectedPages = {} } = req.body;
+    const hasPages = selectedPages && Object.keys(selectedPages).length > 0;
 
-    const accountsFull = await getAccountsForPublish(post.accountIds || [], selectedPages);
-    await Post.updateOne({ id: req.params.postId }, { status: 'publishing', updatedAt: new Date() });
+    const accountsFull = await getAccountsForPublish(post.accountIds || [], hasPages ? selectedPages : (post.selectedPages || {}));
 
     try {
       const result = await publishPostToPlatforms(post, accountsFull);

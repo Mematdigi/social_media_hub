@@ -54,6 +54,7 @@ const postSchema = new mongoose.Schema({
 
   // ── Snapchat-specific options: { type: 'STORY' | 'SAVED_STORY' | 'SPOTLIGHT', title?, description? } ──
   snapchatOptions: { type: mongoose.Schema.Types.Mixed, default: null },
+  clientRequestId: { type: String, default: null, index: true }, // 🆕 one id per form submit (stops double posts)
 
   status: {
     type: String,

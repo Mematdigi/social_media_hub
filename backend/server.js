@@ -20,6 +20,7 @@ const adminRoutes = require('./routes/admin');     // 🆕 Admin page
 const metaAccessRoutes = require('./routes/metaAccess'); // 🆕 Facebook/Instagram beta access (Meta testers)
 const paymentRoutes = require('./routes/payments'); // 🆕 Razorpay (website)
 const snapchatRoutes = require('./routes/snapchat'); // 🆕 Snapchat connect (isolated module)
+const instagramDirectRoutes = require('./routes/instagramDirect'); // 🆕 Instagram without Facebook
 require('./services/snapchatPublisher');              // 🆕 registers the Snapchat publisher
 const aiUsage = require('./services/aiUsageService'); // 🆕 exact cost of every AI call
 const razorpay = require('./services/razorpayService');
@@ -53,6 +54,7 @@ app.use(express.json());
 app.use('/api', aiUsage.middleware); // 🆕 every AI call knows its user, feature and draft (Admin → AI costs)
 app.use('/api/auth', authRoutes);
 app.use('/api/accounts/oauth/snapchat', snapchatRoutes); // 🆕 Snapchat — must stay BEFORE /api/accounts
+app.use('/api/accounts/oauth/instagram-direct', instagramDirectRoutes); // 🆕 Instagram login — BEFORE /api/accounts
 app.use('/api/accounts', accountRoutes);
 app.use('/api/posts', postRoutes);
 app.use('/api/scheduler', schedulerRoutes);
@@ -305,6 +307,9 @@ mongoose.connect(`${MONGO_URL}/${DB_NAME}`)
 
       // 🆕 Real Inbox + Analytics background refresh (see services/inboxService.js, insightsService.js)
       startPlatformSyncJobs();
+
+      // 🆕 Instagram Login (no Facebook) tokens last 60 days → renew them daily before they expire
+      require('./services/instagramLoginService').startTokenRefresh();
 
       // 🆕 Two-step verification: check the email (SMTP) login once at startup
       logger.info('🔐', `Two-step verification (email codes): ${String(process.env.TWO_FACTOR_ENABLED ?? 'true').toLowerCase() === 'false' ? 'OFF (TWO_FACTOR_ENABLED=false)' : 'ON'}`);
