@@ -1,0 +1,248 @@
+// ============================================================
+// _responsive.scss — App shell & responsive system
+//
+// Breakpoints (match tailwind.config.js / Tailwind defaults):
+//   xs  < 375   small phones
+//   sm  ≥ 640   large phones / phablets
+//   md  ≥ 768   tablets         → icon-rail sidebar, no top/bottom bar
+//   lg  ≥ 1024  small laptops   → full sidebar
+//   xl  ≥ 1280  desktops
+//   2xl ≥ 1536  large desktops  → content capped at 1440px
+//
+// Shell CSS variables (set on .sh-shell, read by pages):
+//   --sh-topbar-h      height of the mobile top bar (0 on ≥md)
+//   --sh-bottomnav-h   height of the mobile tab bar incl. safe area (0 on ≥md)
+//   --sh-pad-x / -y    page gutters
+// ============================================================
+
+.sh-shell {
+  --sh-topbar-h: calc(3.5rem + env(safe-area-inset-top));
+  --sh-bottomnav-h: calc(4rem + env(safe-area-inset-bottom));
+  --sh-pad-x: 1rem;
+  --sh-pad-y: 1rem;
+
+
+  @media (max-width: 374px) { --sh-pad-x: 0.75rem; }
+  @media (min-width: 640px) { --sh-pad-x: 1.5rem; --sh-pad-y: 1.5rem; }
+  @media (min-width: 768px) {
+    --sh-topbar-h: 0px;
+    --sh-bottomnav-h: 0px;
+    --sh-pad-y: 2rem;
+  }
+  @media (min-width: 1024px) { --sh-pad-x: 2rem; --sh-pad-y: 2.25rem; }
+  @media (min-width: 1280px) { --sh-pad-x: 2.5rem; --sh-pad-y: 2.5rem; }
+}
+
+// Content column: reserves room for the fixed tab bar on phones.
+// (padding sits inside its min-height, so pages are never taller than the screen)
+.sh-shell__col { padding-bottom: var(--sh-bottomnav-h); }
+
+// Standard page gutters (respect landscape-phone notches)
+.sh-page-pad {
+  padding: var(--sh-pad-y) max(var(--sh-pad-x), env(safe-area-inset-right)) var(--sh-pad-y) max(var(--sh-pad-x), env(safe-area-inset-left));
+}
+
+// Full-height pages (AI Agent, Inbox): exactly the visible viewport
+// minus the app chrome, so only the inner panels scroll.
+.sh-fill {
+  height: calc(100vh - var(--sh-topbar-h) - var(--sh-bottomnav-h));
+  height: calc(100dvh - var(--sh-topbar-h) - var(--sh-bottomnav-h));
+  min-height: 30rem;
+
+  @media (min-width: 768px) { min-height: 34rem; }
+}
+
+// ── Mobile top bar (overrides the theme's version) ───────────
+.sh-topbar {
+  height: var(--sh-topbar-h);
+  padding-top: env(safe-area-inset-top);
+  padding-left: max(1rem, env(safe-area-inset-left));
+  padding-right: max(1rem, env(safe-area-inset-right));
+  box-shadow: 0 1px 0 rgb(var(--ink-200) / 0.6), 0 8px 24px -20px rgb(60 40 140 / 0.25);
+}
+
+// ── Mobile bottom tab bar ────────────────────────────────────
+.sh-bottom-nav {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 40;
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  background: rgb(var(--surface) / 0.97);
+  border-top: 1px solid rgb(var(--ink-200) / 0.8);
+  box-shadow: 0 -8px 24px -18px rgb(60 40 140 / 0.3);
+
+  &__item {
+    position: relative;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    min-width: 0;
+    color: rgb(var(--ink-500));
+    font-size: 0.6875rem;
+    font-weight: 500;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 0.15s ease;
+
+    &:active .sh-bottom-nav__icon { transform: scale(0.92); }
+
+    &.is-active {
+      color: rgb(var(--brand-700));
+      font-weight: 600;
+
+      .sh-bottom-nav__icon { background: var(--grad-soft); box-shadow: inset 0 0 0 1px rgb(var(--brand-100)); }
+      .sh-bottom-nav__icon svg { color: rgb(var(--brand-600)); }
+    }
+
+    &:focus-visible { outline: none; .sh-bottom-nav__icon { box-shadow: 0 0 0 2px rgb(var(--brand-500) / 0.6); } }
+
+    &.is-primary {
+      .sh-bottom-nav__icon {
+        width: 2.75rem;
+        height: 2.75rem;
+        margin-top: -1.25rem;
+        border-radius: 1rem;
+        color: #fff;
+        background-image: var(--grad-logo);
+        box-shadow: var(--shadow-button), 0 0 0 4px rgb(var(--surface));
+
+        svg { color: #fff; width: 1.375rem; height: 1.375rem; }
+      }
+      &.is-active .sh-bottom-nav__icon { background-image: var(--grad-logo); }
+    }
+  }
+
+  &__icon {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 1.875rem;
+    border-radius: 999px;
+    transition: transform 0.15s ease, background-color 0.15s ease;
+
+    svg { width: 1.25rem; height: 1.25rem; color: rgb(var(--ink-400)); }
+  }
+
+  &__label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1;
+  }
+
+  &__badge {
+    position: absolute;
+    top: -0.25rem;
+    right: 0.25rem;
+    min-width: 1.125rem;
+    height: 1.125rem;
+    padding: 0 0.25rem;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.625rem;
+    font-weight: 700;
+    color: #fff;
+    background: #f43f5e;
+    box-shadow: 0 0 0 2px rgb(var(--surface));
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+// ── Skip link (keyboard users) ───────────────────────────────
+.sh-skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.625rem;
+  background: rgb(var(--ink-900));
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  transform: translateY(-200%);
+  transition: transform 0.2s ease;
+
+  &:focus-visible { transform: translateY(0); }
+}
+
+// Sticky action bars inside pages sit above the mobile tab bar
+.sh-sticky-bottom {
+  position: sticky;
+  bottom: calc(var(--sh-bottomnav-h, 0px) + 0.75rem);
+  z-index: 20;
+}
+
+// Horizontal scroller for tabs / chips / wide tables (scrollbar hidden on touch)
+.sh-hscroll {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+  > * { flex-shrink: 0; }
+}
+
+// Wide tables: scroll inside their card, never the page
+.sh-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+
+  table { min-width: 40rem; }
+}
+
+// ── Overflow guards (fix causes, not symptoms) ───────────────
+// (Tailwind preflight already caps img/video at max-width: 100%.)
+@layer base {
+  pre, code { white-space: pre-wrap; word-break: break-word; }
+  // Long URLs / hashtags wrap instead of pushing a card wider than the screen
+  p, li, td, blockquote, figcaption, h1, h2, h3, h4, h5, h6 { overflow-wrap: break-word; }
+
+  // iOS zooms in on inputs with font-size < 16px — prevent it on phones
+  @media (max-width: 767px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']),
+    select,
+    textarea { font-size: max(16px, 1em); }
+  }
+}
+
+// Recharts: let the SVG shrink with its container
+.recharts-responsive-container { min-width: 0; }
+.recharts-wrapper, .recharts-surface { max-width: 100%; }
+.recharts-legend-wrapper { max-width: 100%; }
+
+// Radix popovers / dropdowns never exceed the viewport
+[data-radix-popper-content-wrapper] > * {
+  max-width: calc(100vw - 1rem);
+  max-height: var(--radix-popper-available-height, 80vh);
+}
+
+// react-datepicker popper: keep inside the screen on phones
+.react-datepicker-popper { max-width: calc(100vw - 1rem); z-index: 60; }
+@media (max-width: 400px) {
+  .react-datepicker { display: flex !important; flex-wrap: wrap; justify-content: center; }
+  .react-datepicker__time-container { width: 100% !important; border-left: 0 !important; border-top: 1px solid rgb(var(--ink-200)); }
+  .react-datepicker__time-container .react-datepicker__time .react-datepicker__time-box { width: 100% !important; }
+}
+
+// One-line textareas (chat composers): keep a long placeholder on one line
+.sh-placeholder-1line::placeholder {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+// Floating buttons sit above the mobile tab bar; leave room so they never hide the last content
+.sh-shell:has(.sh-ai-fab) main { padding-bottom: calc(var(--sh-pad-y) + 4.5rem); }
