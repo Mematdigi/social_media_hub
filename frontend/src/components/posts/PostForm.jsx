@@ -107,6 +107,10 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
   const [youtubePrivacy,     setYoutubePrivacy]     = useState(initial?.youtubePrivacy || 'public');
   const [youtubeMadeForKids, setYoutubeMadeForKids] = useState(initial?.youtubeMadeForKids || false);
 
+  // 🆕 Snapchat: Story / Saved Story / Spotlight
+  const [snapchatType,  setSnapchatType]  = useState(initial?.snapchatOptions?.type || 'STORY');
+  const [snapchatTitle, setSnapchatTitle] = useState(initial?.snapchatOptions?.title || '');
+
   const [selectedAccounts, setSelectedAccounts] = useState(initial?.accountIds || []);
   const [selectedPages,    setSelectedPages]    = useState(initial?.selectedPages || {});
   const [activeGroups, setActiveGroups] = useState([]);
@@ -304,6 +308,14 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
     return matched?.platform === 'youtube';
   });
 
+  // 🆕 Snapchat selected? (shows the Story / Saved Story / Spotlight picker)
+  const isSnapchatSelected = selectedAccounts.some(accountId => {
+    const matched = connectedAccountsList.find(
+      item => (item.account.id === accountId || item.account._id === accountId)
+    );
+    return matched?.platform === 'snapchat';
+  });
+
   // 🆕 Platforms of the selected destinations (used by the AI Assistant)
   const selectedPlatforms = React.useMemo(() => {
     const set = new Set();
@@ -454,6 +466,11 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
       setIsSubmitting(false);
       return;
     }
+    if (isSnapchatSelected && mediaUrls.length !== 1) {
+      toast.error('Snapchat needs exactly one image or one video');
+      setIsSubmitting(false);
+      return;
+    }
     if (scheduledAt && new Date(scheduledAt) < new Date()) {
       toast.error('Scheduled time must be in the future');
       setIsSubmitting(false);
@@ -491,6 +508,12 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
       scheduledAt:         scheduledAt ? new Date(scheduledAt).toISOString() : null,
       // 🆕 Server media retention (skipped once the files are already removed)
       ...(!initial?.mediaDeleted && retentionToPayload(mediaRetention)),
+      ...(isSnapchatSelected && {
+        snapchatOptions: {
+          type: snapchatType,
+          ...(snapchatType === 'SAVED_STORY' && snapchatTitle.trim() && { title: snapchatTitle.trim() }),
+        },
+      }),
       ...(isYoutubeSelected && {
         youtubeTitle:       postTitle.trim(),
         youtubeTags:        parsedTags,
@@ -1012,6 +1035,58 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
                   tags={youtubeTags.split(',').map((t) => t.trim()).filter(Boolean)}
                 />
               </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── 🆕 Snapchat options ──────────────────────────────────────────── */}
+      <AnimatePresence>
+        {isSnapchatSelected && (
+          <motion.div
+            initial={{ opacity: 0, y: -10, height: 0 }}
+            animate={{ opacity: 1, y: 0, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="rounded-2xl border border-yellow-200 bg-yellow-50/60 p-5 md:p-6 space-y-4" data-testid="snapchat-options">
+              <div>
+                <h3 className="text-base font-bold text-slate-800">Snapchat</h3>
+                <p className="text-xs text-slate-500 mt-1 font-medium">
+                  Snapchat takes one image or one video (videos: 5–60 seconds, vertical works best).
+                </p>
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">Post as</label>
+                <select
+                  value={snapchatType}
+                  onChange={(e) => setSnapchatType(e.target.value)}
+                  data-testid="snapchat-type"
+                  className="w-full appearance-none px-5 py-3.5 rounded-xl border border-slate-200 bg-white focus:border-yellow-400 focus:ring-4 focus:ring-yellow-400/20 outline-none text-sm text-slate-800 cursor-pointer shadow-sm font-medium"
+                >
+                  <option value="STORY">Story (disappears after 24 hours)</option>
+                  <option value="SAVED_STORY">Saved Story (stays on your profile)</option>
+                  <option value="SPOTLIGHT">Spotlight (public video feed)</option>
+                </select>
+              </div>
+              {snapchatType === 'SAVED_STORY' && (
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-2">Saved Story title (max 45 characters)</label>
+                  <input
+                    type="text"
+                    maxLength={45}
+                    value={snapchatTitle}
+                    onChange={(e) => setSnapchatTitle(e.target.value)}
+                    placeholder="Uses the start of your caption if left empty"
+                    className="w-full px-5 py-3.5 rounded-xl border border-slate-200 bg-white focus:border-yellow-400 focus:ring-4 focus:ring-yellow-400/20 outline-none text-sm text-slate-800 shadow-sm font-medium"
+                  />
+                </div>
+              )}
+              {snapchatType === 'SPOTLIGHT' && (
+                <p className="text-xs text-slate-500 font-medium">
+                  Spotlight is video only. Your caption (first 160 characters, hashtags included) is used as the description.
+                </p>
+              )}
             </div>
           </motion.div>
         )}

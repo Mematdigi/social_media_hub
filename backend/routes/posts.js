@@ -526,6 +526,7 @@ router.post('/', authMiddleware, async (req, res) => {
       youtubePrivacy     = 'public',
       youtubeMadeForKids = false,
       youtubeThumbnail, // 🆕 Extracted custom thumbnail URL from frontend body
+      snapchatOptions,  // 🆕 Snapchat: { type: STORY | SAVED_STORY | SPOTLIGHT }
     } = req.body;
 
     // ── Validation ───────────────────────────────────────────
@@ -594,7 +595,8 @@ router.post('/', authMiddleware, async (req, res) => {
       youtubePrivacy:      youtubePrivacy     || 'public',
       youtubeMadeForKids:  Boolean(youtubeMadeForKids),
       youtubeThumbnail:    youtubeThumbnail   || null, // 🆕 Persisted safely into your Post Schema
-      ...mediaRetention,                                // 🆕 Server media retention settings
+      snapchatOptions:     snapchatOptions    || null, // 🆕 Snapchat post type
+      ...mediaRetention,                               // 🆕 Server media retention settings
     });
 
     await post.save();
@@ -748,7 +750,8 @@ router.put('/:postId', authMiddleware, async (req, res) => {
       youtubeCategory,
       youtubePrivacy,
       youtubeMadeForKids,
-      youtubeThumbnail
+      youtubeThumbnail,
+      snapchatOptions // 🆕 Snapchat post type
     } = req.body;
 
     const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
@@ -796,6 +799,7 @@ router.put('/:postId', authMiddleware, async (req, res) => {
     if (youtubePrivacy !== undefined)     post.youtubePrivacy = youtubePrivacy;
     if (youtubeMadeForKids !== undefined) post.youtubeMadeForKids = youtubeMadeForKids;
     if (youtubeThumbnail !== undefined)   post.youtubeThumbnail = youtubeThumbnail;
+    if (snapchatOptions !== undefined)    { post.snapchatOptions = snapchatOptions || null; post.markModified('snapchatOptions'); } // 🆕 Snapchat
 
     // 🆕 Server media retention (only validated as "future" when the date actually changed)
     try {

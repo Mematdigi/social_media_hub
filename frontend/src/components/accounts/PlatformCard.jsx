@@ -171,7 +171,7 @@ export const PlatformCard = ({
     }
     if (platform === 'threads') {
       connectThreadsPopup();
-    } else if (['facebook', 'instagram', 'twitter', 'x', 'youtube'].includes(platform)) {
+    } else if (['facebook', 'instagram', 'twitter', 'x', 'youtube', 'snapchat'].includes(platform)) {
       connectDynamicPopup(platform);
     } else {
       connectOAuth(); 

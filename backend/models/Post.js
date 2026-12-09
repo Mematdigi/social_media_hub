@@ -52,6 +52,9 @@ const postSchema = new mongoose.Schema({
   youtubeMadeForKids: { type: Boolean, default: false },
   youtubeThumbnail:   { type: String, default: null },
 
+  // ── Snapchat-specific options: { type: 'STORY' | 'SAVED_STORY' | 'SPOTLIGHT', title?, description? } ──
+  snapchatOptions: { type: mongoose.Schema.Types.Mixed, default: null },
+
   status: {
     type: String,
     enum: ['draft', 'scheduled', 'publishing', 'published', 'failed'],

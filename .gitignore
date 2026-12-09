@@ -103,3 +103,7 @@ backend/uploads/
 backend/uploads/*
 *.log
 backend/twitter-cookies-*.json
+# Sensitive session cookies
+backend/twitter-cookies-*.json
+backend/package-lock.json
+frontend/package-lock.json

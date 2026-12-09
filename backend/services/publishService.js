@@ -580,7 +580,8 @@ const publishToAccount = async (account, post) => {
     youtubeCategory:    post.youtubeCategory,
     youtubePrivacy:     post.youtubePrivacy,
     youtubeMadeForKids: post.youtubeMadeForKids,
-    youtubeThumbnailUrl: post.youtubeThumbnail // ✨ THE FIX: Hand the image to the publisher!
+    youtubeThumbnailUrl: post.youtubeThumbnail, // ✨ THE FIX: Hand the image to the publisher!
+    snapchatOptions:    post.snapchatOptions    // 🆕 Snapchat: Story / Saved Story / Spotlight (ignored by other platforms)
   });
 };
 
@@ -679,6 +680,7 @@ const resolvePermalinks = async (account, result) => {
   try {
     if (platform === 'youtube' && id) return { url: `https://www.youtube.com/watch?v=${id}`, pages: result.pages || [] };
     if ((platform === 'twitter' || platform === 'x') && id) return { url: `https://x.com/i/web/status/${id}`, pages: result.pages || [] };
+    if (platform === 'snapchat' && result.permalinkUrl) return { url: result.permalinkUrl, pages: [] }; // 🆕 Snapchat profile link
     if (platform === 'facebook' || platform === 'instagram') {
       const field = platform === 'facebook' ? 'permalink_url' : 'permalink';
       const pages = await Promise.all((result.pages || []).map(async (pg) => {

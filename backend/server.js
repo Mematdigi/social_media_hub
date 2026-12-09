@@ -19,6 +19,8 @@ const creditRoutes = require('./routes/credits'); // 🆕 AI credits & plans
 const adminRoutes = require('./routes/admin');     // 🆕 Admin page
 const metaAccessRoutes = require('./routes/metaAccess'); // 🆕 Facebook/Instagram beta access (Meta testers)
 const paymentRoutes = require('./routes/payments'); // 🆕 Razorpay (website)
+const snapchatRoutes = require('./routes/snapchat'); // 🆕 Snapchat connect (isolated module)
+require('./services/snapchatPublisher');              // 🆕 registers the Snapchat publisher
 const aiUsage = require('./services/aiUsageService'); // 🆕 exact cost of every AI call
 const razorpay = require('./services/razorpayService');
 const { startMediaCleanup } = require('./services/mediaCleanupService');
@@ -50,6 +52,7 @@ app.use(express.json());
 // Routes
 app.use('/api', aiUsage.middleware); // 🆕 every AI call knows its user, feature and draft (Admin → AI costs)
 app.use('/api/auth', authRoutes);
+app.use('/api/accounts/oauth/snapchat', snapchatRoutes); // 🆕 Snapchat — must stay BEFORE /api/accounts
 app.use('/api/accounts', accountRoutes);
 app.use('/api/posts', postRoutes);
 app.use('/api/scheduler', schedulerRoutes);

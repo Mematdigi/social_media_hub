@@ -6,7 +6,7 @@ const PLATFORMS = [
   { platform: 'linkedin', name: 'LinkedIn', color: '#0A66C2', oauthSupported: true },
   { platform: 'youtube', name: 'YouTube', color: '#FF0000', oauthSupported: true },
   { platform: 'pinterest', name: 'Pinterest', color: '#E60023', oauthSupported: true },
-  { platform: 'snapchat', name: 'Snapchat', color: '#FFFC00', oauthSupported: false },
+  { platform: 'snapchat', name: 'Snapchat', color: '#FFFC00', oauthSupported: true },
   { platform: 'reddit', name: 'Reddit', color: '#FF4500', oauthSupported: true },
   { platform: 'tumblr', name: 'Tumblr', color: '#36465D', oauthSupported: true },
   { platform: 'telegram', name: 'Telegram', color: '#0088CC', oauthSupported: false },
