@@ -15,7 +15,7 @@ const formatUser = (user) => ({
   id: user.id,
   name: user.name,
   email: user.email,
-  avatar: user.avatar || '',s
+  avatar: user.avatar || '',
   role: user.role || 'admin',
   createdAt: user.createdAt.toISOString()
 });
