@@ -15,7 +15,7 @@ const formatUser = (user) => ({
   id: user.id,
   name: user.name,
   email: user.email,
-  avatar: user.avatar || '',s
+  avatar: user.avatar || '',
   role: user.role || 'admin',
   createdAt: user.createdAt.toISOString()
 });
@@ -55,6 +55,11 @@ const sendOtpError = (res, err, fallback) => {
   return res.status(500).json({ detail: fallback });
 };
 
+// Emails that never get a code (app reviewers). .env: OTP_SKIP_EMAILS=a@x.com,b@y.com
+const isSkipEmail = (email) => String(process.env.OTP_SKIP_EMAILS || '').split(',')
+  .map((e) => e.trim().toLowerCase()).filter(Boolean)
+  .includes(String(email || '').trim().toLowerCase());
+
 // POST /api/auth/register
 router.post('/register', async (req, res) => {
   try {
@@ -74,7 +79,7 @@ router.post('/register', async (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 12);
 
     // Codes switched off → create the account straight away (old behaviour)
-    if (!otp.isEnabled()) {
+    if (!otp.isEnabled() || isSkipEmail(email)) {
       const user = await new User({ id: uuidv4(), name, email, password: hashedPassword, avatar: '', role: 'admin', createdAt: new Date() }).save();
       logger.success(`User registered: ${email}`);
       return res.status(201).json({ token: issueSession(user), user: formatUser(user) });
@@ -104,9 +109,7 @@ router.post('/login', async (req, res) => {
 
     // 🆕 Accounts that never get a code (e.g. Meta / Google app reviewers, who can't read our emails).
     //    backend/.env:  OTP_SKIP_EMAILS=reviewer@socialjug.com   (comma-separated; remove after review)
-    const skipCode = String(process.env.OTP_SKIP_EMAILS || '').split(',')
-      .map((e) => e.trim().toLowerCase()).filter(Boolean)
-      .includes(String(user.email || '').toLowerCase());
+    const skipCode = isSkipEmail(user.email);
 
     // Codes off, a reviewer account, or a device the user chose to remember → sign in now
     if (!otp.isEnabled() || skipCode || await otp.isTrustedDevice(user, deviceToken)) {
