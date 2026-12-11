@@ -67,7 +67,6 @@ backend/
   routes/
     accounts.js
     admin.js
-    admin.js 12-11-29-236.js
     adminAiCosts.js
     agent.js
     ai.js
@@ -75,6 +74,7 @@ backend/
     auth.js
     credits.js
     inbox.js
+    instagramDirect.js
     metaAccess.js
     payments.js
     posts.js
@@ -94,6 +94,7 @@ backend/
     imageService.js
     inboxService.js
     insightsService.js
+    instagramLoginService.js
     mailService.js
     mediaCleanupService.js
     mediaGenService.js
@@ -101,6 +102,7 @@ backend/
     metaPermissionTest.js
     otpService.js
     platformClients.js
+    publishGuard.js
     publishService.js
     razorpayService.js
     snapchatPublisher.js
@@ -308,6 +310,137 @@ TWO_STEP_VERIFICATION_SETUP.md
 <files>
 This section contains the contents of the repository's files.
 
+<file path="backend/routes/instagramDirect.js">
+// routes/instagramDirect.js — 🆕 connect Instagram WITHOUT Facebook
+// ─────────────────────────────────────────────────────────────────────────────
+// Mounted in server.js BEFORE /api/accounts, at /api/accounts/oauth/instagram-direct
+//   GET /           start (inside the popup) → instagram.com login
+//   GET /callback   Instagram redirects here with ?code&state
+//   GET /status     (auth) { configured } so the card knows whether to show the button
+//
+// Saves platform 'instagram' with loginType 'instagram' (no Facebook Page). Posting, Inbox and
+// Analytics use graph.instagram.com for these accounts automatically (services/platformClients.js).
+// The existing "Instagram via Facebook" connect in routes/accounts.js is unchanged.
+// ─────────────────────────────────────────────────────────────────────────────
+const express        = require('express');
+const { v4: uuidv4 } = require('uuid');
+const SocialAccount  = require('../models/SocialAccount');
+const User           = require('../models/User');
+const authMiddleware = require('../middleware/auth');
+const { encrypt }    = require('../utils/encryption');
+const logger         = require('../utils/logger');
+const ig             = require('../services/instagramLoginService');
+
+const router = express.Router();
+const frontendUrl = () => process.env.FRONTEND_URL || '/';
+
+const sendPopupMessage = (res, success, message = '') => {
+  const payload = JSON.stringify({
+    source: 'socialhub_oauth',
+    platform: 'instagram',
+    success: Boolean(success),
+    message: String(message || '').slice(0, 300),
+  }).replace(/</g, '\\u003c');
+  const fallback = JSON.stringify(`${frontendUrl()}/accounts${success ? '' : '?error=instagram_failed'}`).replace(/</g, '\\u003c');
+
+  const escapeHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const shown = success
+    ? 'Instagram connected. You can close this window.'
+    : `Instagram could not be connected.${message ? ' ' + message : ''}`;
+
+  // helmet() (server.js) blocks inline scripts. This page is static + JSON-encoded data only, so allow its own script.
+  res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'");
+  res.status(200).type('html').send(`<!DOCTYPE html>
+<html>
+  <head><meta charset="utf-8"><title>Instagram</title></head>
+  <body style="font-family:sans-serif;text-align:center;padding:40px;color:#334155">
+    <p id="msg">${escapeHtml(shown)}</p>
+    <script>
+      (function () {
+        var payload = ${payload};
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(payload, '*');
+          setTimeout(function () { window.close(); }, ${success ? 0 : 4000});
+        } else if (payload.success) {
+          window.location.href = ${fallback};
+        }
+      })();
+    </script>
+  </body>
+</html>`);
+};
+
+// ─── GET / → start ───────────────────────────────────────────────────────────
+router.get('/', async (req, res) => {
+  try {
+    const userId = req.query.user_id;
+    if (!userId) return sendPopupMessage(res, false, 'Missing user_id');
+    if (!ig.isConfigured()) return sendPopupMessage(res, false, 'Instagram login is not set up on the server yet (INSTAGRAM_LOGIN_APP_ID).');
+    const user = await User.findOne({ id: userId }).select('id').lean();
+    if (!user) return sendPopupMessage(res, false, 'User not found');
+    return res.redirect(ig.buildAuthUrl(ig.signState(userId)));
+  } catch (err) {
+    logger.error('Instagram (direct) connect start failed', err);
+    return sendPopupMessage(res, false, 'Could not start Instagram connection');
+  }
+});
+
+// ─── GET /callback ───────────────────────────────────────────────────────────
+router.get('/callback', async (req, res) => {
+  try {
+    const { code, state, error, error_reason, error_description } = req.query;
+    if (error) {
+      return sendPopupMessage(res, false, error_reason === 'user_denied' ? 'You cancelled the Instagram login' : (error_description || 'Instagram login failed'));
+    }
+    if (!code) return sendPopupMessage(res, false, 'Instagram did not return an authorization code');
+    const userId = ig.verifyState(state);
+    if (!userId) return sendPopupMessage(res, false, 'The login link expired. Please try again.');
+
+    const tokens  = await ig.exchangeCode(code);
+    const profile = await ig.getProfile(tokens.accessToken);
+    if (profile.account_type && !['BUSINESS', 'MEDIA_CREATOR', 'CREATOR'].includes(String(profile.account_type).toUpperCase())) {
+      return sendPopupMessage(res, false, 'This is a personal Instagram account. Switch it to a Professional account (Business or Creator) in the Instagram app, then try again.');
+    }
+    const igId = String(profile.user_id || profile.id || tokens.igUserId);
+
+    await SocialAccount.findOneAndUpdate(
+      { userId, platform: 'instagram', accountId: igId },
+      {
+        $set: {
+          userId,
+          platform:       'instagram',
+          loginType:      'instagram',
+          accountName:    profile.username || profile.name || 'Instagram',
+          accountId:      igId,
+          profilePicture: profile.profile_picture_url || '',
+          accessToken:    encrypt(tokens.accessToken),
+          tokenExpiry:    tokens.expiresAt,
+          isActive:       true,
+          followers:      profile.followers_count || 0,
+          pages:          [],            // no Facebook Page with Instagram login
+          connectedAt:    new Date(),
+          'insights.status': null, 'insights.message': '', 'insights.syncedAt': null,
+        },
+        $setOnInsert: { id: uuidv4() },
+      },
+      { upsert: true, new: true },
+    );
+    logger.success(`Instagram (direct) connected: @${profile.username} (user ${userId})`);
+    return sendPopupMessage(res, true);
+  } catch (err) {
+    logger.error('Instagram (direct) callback failed', err.message);
+    return sendPopupMessage(res, false, err.message || 'Instagram connection failed');
+  }
+});
+
+// ─── GET /status ─────────────────────────────────────────────────────────────
+router.get('/status', authMiddleware, (req, res) => {
+  res.json({ configured: ig.isConfigured() });
+});
+
+module.exports = router;
+</file>
+
 <file path="backend/routes/snapchat.js">
 // routes/snapchat.js
 // ─────────────────────────────────────────────────────────────────────────────
@@ -493,6 +626,264 @@ router.post('/disconnect', authMiddleware, async (req, res) => {
 });
 
 module.exports = router;
+</file>
+
+<file path="backend/services/instagramLoginService.js">
+// services/instagramLoginService.js — 🆕 Instagram without Facebook ("Business Login for Instagram")
+// ─────────────────────────────────────────────────────────────────────────────
+// For people who have an Instagram professional (Business or Creator) account but no Facebook
+// Page. They log in with their Instagram username/password, and we get an Instagram User token
+// that works on graph.instagram.com (no Page, no Facebook account needed).
+//
+// The existing "Instagram via Facebook" connect is NOT changed. Both save platform 'instagram';
+// this one sets loginType 'instagram' and has no pages[].
+//
+// backend/.env (Meta app → Instagram → API setup with Instagram login → Business login settings):
+//   INSTAGRAM_LOGIN_APP_ID=...        (Instagram App ID, not the Facebook App ID)
+//   INSTAGRAM_LOGIN_APP_SECRET=...    (Instagram App Secret)
+//   Redirect URI to add there: {BACKEND_URL}/api/accounts/oauth/instagram-direct/callback
+// ─────────────────────────────────────────────────────────────────────────────
+const axios = require('axios');
+const jwt = require('jsonwebtoken');
+
+const VERSION = process.env.META_GRAPH_VERSION || 'v25.0';
+const IG_GRAPH = `https://graph.instagram.com/${VERSION}`;
+
+// Permissions for Business Login for Instagram (these are what you request in App Review)
+const SCOPES = [
+  'instagram_business_basic',
+  'instagram_business_content_publish',
+  'instagram_business_manage_comments',
+  'instagram_business_manage_insights',
+];
+
+const appId = () => process.env.INSTAGRAM_LOGIN_APP_ID || '';
+const appSecret = () => process.env.INSTAGRAM_LOGIN_APP_SECRET || '';
+const isConfigured = () => Boolean(appId() && appSecret());
+const backendUrl = () => (process.env.BACKEND_URL || process.env.FRONTEND_URL || '').replace(/\/$/, '');
+const redirectUri = () => `${backendUrl()}/api/accounts/oauth/instagram-direct/callback`;
+
+// ─── signed state (CSRF + carries the SocialHub user id) ────────────────────
+const stateSecret = () => process.env.JWT_SECRET || 'socialhub_super_secret_jwt_key_2024';
+const signState = (userId) => jwt.sign({ uid: userId, purpose: 'ig_direct_connect' }, stateSecret(), { expiresIn: '10m' });
+const verifyState = (state) => {
+  try {
+    const d = jwt.verify(String(state || ''), stateSecret());
+    return d.purpose === 'ig_direct_connect' && d.uid ? d.uid : null;
+  } catch { return null; }
+};
+
+const buildAuthUrl = (state) => {
+  const params = new URLSearchParams({
+    client_id: appId(),
+    redirect_uri: redirectUri(),
+    response_type: 'code',
+    scope: SCOPES.join(','),
+    state,
+    enable_fb_login: '0',      // Instagram login only (no "continue with Facebook" button)
+    force_reauth: 'true',      // always ask which Instagram account
+  });
+  return `https://www.instagram.com/oauth/authorize?${params.toString()}`;
+};
+
+const igError = (err) => {
+  const d = err?.response?.data;
+  const msg = d?.error_message || d?.error?.message || d?.error_description || err?.message || 'Instagram request failed';
+  const e = new Error(msg);
+  e.code = d?.error?.code || d?.code;
+  return e;
+};
+
+/** code → short-lived token → long-lived token (60 days) */
+const exchangeCode = async (code) => {
+  let short;
+  try {
+    const body = new URLSearchParams({
+      client_id: appId(),
+      client_secret: appSecret(),
+      grant_type: 'authorization_code',
+      redirect_uri: redirectUri(),
+      code: String(code).replace(/#_$/, ''), // Instagram may append "#_" to the code
+    });
+    const res = await axios.post('https://api.instagram.com/oauth/access_token', body.toString(), {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 20000,
+    });
+    short = Array.isArray(res.data?.data) ? res.data.data[0] : res.data; // newer responses wrap it in data[]
+  } catch (err) { throw igError(err); }
+  if (!short?.access_token) throw new Error('Instagram did not return an access token');
+
+  try {
+    const res = await axios.get('https://graph.instagram.com/access_token', {
+      params: { grant_type: 'ig_exchange_token', client_secret: appSecret(), access_token: short.access_token },
+      timeout: 20000,
+    });
+    return {
+      accessToken: res.data.access_token,
+      expiresAt: new Date(Date.now() + (Number(res.data.expires_in) || 60 * 86400) * 1000),
+      igUserId: String(short.user_id || ''),
+      permissions: short.permissions || '',
+    };
+  } catch (err) { throw igError(err); }
+};
+
+/** long-lived token → new long-lived token (another 60 days). Token must be ≥ 24h old and still valid. */
+const refreshToken = async (accessToken) => {
+  try {
+    const res = await axios.get('https://graph.instagram.com/refresh_access_token', {
+      params: { grant_type: 'ig_refresh_token', access_token: accessToken }, timeout: 20000,
+    });
+    return {
+      accessToken: res.data.access_token,
+      expiresAt: new Date(Date.now() + (Number(res.data.expires_in) || 60 * 86400) * 1000),
+    };
+  } catch (err) { throw igError(err); }
+};
+
+const getProfile = async (accessToken) => {
+  try {
+    const res = await axios.get(`${IG_GRAPH}/me`, {
+      params: {
+        fields: 'user_id,username,name,profile_picture_url,followers_count,media_count,account_type',
+        access_token: accessToken,
+      },
+      timeout: 20000,
+    });
+    return res.data;
+  } catch (err) { throw igError(err); }
+};
+
+/**
+ * Daily: renew Instagram Login tokens that expire within 15 days (they last 60 days).
+ * Facebook-connected Instagram accounts are skipped (their tokens come from Facebook).
+ */
+const refreshExpiringTokens = async () => {
+  const SocialAccount = require('../models/SocialAccount');
+  const { encrypt, decrypt } = require('../utils/encryption');
+  const logger = require('../utils/logger');
+  const soon = new Date(Date.now() + 15 * 86400 * 1000);
+  const accounts = await SocialAccount.find({
+    platform: 'instagram', loginType: 'instagram', isActive: true, tokenExpiry: { $lte: soon },
+  });
+  let ok = 0;
+  for (const acc of accounts) {
+    try {
+      const fresh = await refreshToken(decrypt(acc.accessToken));
+      await SocialAccount.updateOne({ _id: acc._id }, { $set: { accessToken: encrypt(fresh.accessToken), tokenExpiry: fresh.expiresAt } });
+      ok += 1;
+    } catch (err) {
+      logger.error(`Instagram token refresh failed for @${acc.accountName}`, err.message);
+      await SocialAccount.updateOne({ _id: acc._id }, { $set: { 'insights.status': 'needs_permission', 'insights.message': 'Instagram sign-in expired — reconnect Instagram' } });
+    }
+  }
+  if (accounts.length) logger.info('📷', `Instagram token refresh: ${ok}/${accounts.length} renewed`);
+};
+
+let refreshTimer = null;
+const startTokenRefresh = () => {
+  if (refreshTimer) return;
+  const run = () => refreshExpiringTokens().catch(() => {});
+  setTimeout(run, 60 * 1000);                     // shortly after startup
+  refreshTimer = setInterval(run, 24 * 3600 * 1000); // then daily
+};
+
+module.exports = {
+  refreshExpiringTokens, startTokenRefresh,
+  IG_GRAPH, SCOPES, isConfigured, redirectUri, signState, verifyState, buildAuthUrl,
+  exchangeCode, refreshToken, getProfile,
+};
+</file>
+
+<file path="backend/services/publishGuard.js">
+// services/publishGuard.js — 🆕 stops the same post being published 2–3 times
+// ─────────────────────────────────────────────────────────────────────────────
+// Why posts went out more than once:
+//   1. Editing a post that was already live re-ran the publisher. Facebook, Instagram,
+//      X and Snapchat have no "edit" here, so every save made a NEW post.
+//   2. "Publish" had no lock: a double click, or clicking Publish while the scheduler
+//      picked the same post, published it twice.
+//   3. Publishing a video can take minutes. The browser/nginx gives up first, the user
+//      sees an error, clicks again → a second post is created and published.
+//
+// The guards:
+//   • findRecentDuplicate  → same form submit (clientRequestId) or same content + accounts
+//                            in the last 10 minutes = return the existing post, don't publish again
+//   • claimForPublish      → atomic "draft/scheduled/failed → publishing"; a second click gets 409
+//   • accountsStillToPublish → on edit, only accounts with no live post yet are published;
+//                            YouTube (the only platform with edit mode) is updated in place
+// ─────────────────────────────────────────────────────────────────────────────
+const Post = require('../models/Post');
+
+const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
+const EDITABLE_PLATFORMS = ['youtube']; // publisher updates the existing video instead of posting again
+
+const sameSet = (a = [], b = []) => {
+  const x = [...a].map(String).sort();
+  const y = [...b].map(String).sort();
+  return x.length === y.length && x.every((v, i) => v === y[i]);
+};
+
+/** Returns an existing post if this create request is a repeat, else null. */
+const findRecentDuplicate = async ({ userId, clientRequestId, content, accountIds = [], mediaUrls = [], status }) => {
+  if (clientRequestId) {
+    // a fully failed attempt may be tried again; anything else is the same post
+    const sameRequest = await Post.findOne({ userId, clientRequestId, status: { $ne: 'failed' } });
+    if (sameRequest) return sameRequest;
+  }
+  if (status === 'draft') return null; // saving drafts twice is harmless
+
+  const since = new Date(Date.now() - DUPLICATE_WINDOW_MS);
+  const recent = await Post.find({
+    userId,
+    content,
+    createdAt: { $gte: since },
+    status: { $in: ['publishing', 'published', 'scheduled'] },
+  }).limit(5);
+
+  return recent.find((p) => sameSet(p.accountIds, accountIds) && sameSet(p.mediaUrls, mediaUrls)) || null;
+};
+
+/**
+ * Atomically move a post to "publishing". Returns { post } when this request may publish,
+ * or { conflict: 'publishing' | 'published' } when another request already did.
+ */
+const claimForPublish = async (postId, userId) => {
+  const post = await Post.findOneAndUpdate(
+    { id: postId, userId, status: { $nin: ['publishing', 'published'] } },
+    { $set: { status: 'publishing', updatedAt: new Date() } },
+    { new: true },
+  );
+  if (post) return { post };
+  const current = await Post.findOne({ id: postId, userId }).select('status');
+  if (!current) return { notFound: true };
+  return { conflict: current.status };
+};
+
+/**
+ * On edit of a live post: keep only accounts that still need a first publish,
+ * plus YouTube (edited in place). Accounts already live on Facebook/Instagram/X/Snapchat are skipped.
+ */
+const accountsStillToPublish = (post, accounts = []) => {
+  const live = new Set(
+    (post.platformResults || [])
+      .filter((r) => r.status === 'published' && r.platformPostId)
+      .map((r) => `${String(r.platform).toLowerCase()}:${r.accountId}`),
+  );
+  return accounts.filter((acc) => {
+    const platform = String(acc.platform).toLowerCase();
+    if (EDITABLE_PLATFORMS.includes(platform)) return true;
+    return !live.has(`${platform}:${acc.accountId}`);
+  });
+};
+
+/** Merge new results over old ones (same platform + account), keeping untouched live results. */
+const mergeResults = (oldResults = [], newResults = []) => {
+  const key = (r) => `${String(r.platform).toLowerCase()}:${r.accountId}`;
+  const byKey = new Map(oldResults.map((r) => [key(r), r.toObject ? r.toObject() : r]));
+  newResults.forEach((r) => byKey.set(key(r), r));
+  return [...byKey.values()];
+};
+
+module.exports = { findRecentDuplicate, claimForPublish, accountsStillToPublish, mergeResults, EDITABLE_PLATFORMS };
 </file>
 
 <file path="backend/services/snapchatPublisher.js">
@@ -2925,129 +3316,6 @@ const forgetAllDevices = (userId) => User.updateOne({ id: userId }, { $set: { tr
 
 module.exports = {
   isEnabled, startChallenge, resend, verify, issueDeviceToken, isTrustedDevice, forgetAllDevices, maskEmail, OtpError, CONFIG,
-};
-</file>
-
-<file path="backend/services/platformClients.js">
-// services/platformClients.js — 🆕 shared helpers for reading data from Meta & YouTube
-// Used by the real Analytics (insightsService) and the real Inbox (inboxService).
-
-const axios = require('axios');
-const { google } = require('googleapis');
-const { decrypt } = require('../utils/encryption');
-
-// Meta Graph API version. Older versions are retired by Meta, so keep this recent.
-const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v25.0';
-const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
-
-// ── Errors ────────────────────────────────────────────────────
-// kind: 'permission' (the user must reconnect / grant a permission), 'token' (expired token),
-//       'rate_limit', 'unsupported' (metric/field not available), 'other'
-class PlatformError extends Error {
-  constructor(message, kind = 'other', details = {}) {
-    super(message);
-    this.kind = kind;
-    this.details = details;
-  }
-}
-
-const classifyGraphError = (err) => {
-  const e = err?.response?.data?.error || {};
-  const code = Number(e.code);
-  const msg = e.message || err.message || 'Meta API error';
-  if (code === 190 || code === 102 || e.type === 'OAuthException' && /session|expired|invalid.*token/i.test(msg)) return new PlatformError(msg, 'token', e);
-  if ([10, 200, 210, 230, 270, 283, 294].includes(code) || (code >= 200 && code <= 299)) return new PlatformError(msg, 'permission', e);
-  if ([4, 17, 32, 613, 80001, 80002, 80005, 80006].includes(code)) return new PlatformError(msg, 'rate_limit', e);
-  if (code === 100 && /metric|field|nonexisting|unsupported|deprecated/i.test(msg)) return new PlatformError(msg, 'unsupported', e);
-  return new PlatformError(msg, 'other', e);
-};
-
-/** GET on the Graph API; throws PlatformError */
-const graphGet = async (path, params = {}, timeout = 15000) => {
-  try {
-    const res = await axios.get(`${GRAPH}/${String(path).replace(/^\//, '')}`, { params, timeout });
-    return res.data;
-  } catch (err) {
-    throw classifyGraphError(err);
-  }
-};
-
-/** POST on the Graph API; throws PlatformError */
-const graphPost = async (path, body = {}, timeout = 15000) => {
-  try {
-    const res = await axios.post(`${GRAPH}/${String(path).replace(/^\//, '')}`, body, { timeout });
-    return res.data;
-  } catch (err) {
-    throw classifyGraphError(err);
-  }
-};
-
-/** Same as graphGet but returns null instead of throwing for unsupported metrics/fields */
-const graphTry = async (path, params) => {
-  try { return await graphGet(path, params); } catch (e) {
-    if (e.kind === 'unsupported' || e.kind === 'other') return null;
-    throw e;
-  }
-};
-
-// ── Tokens ────────────────────────────────────────────────────
-const safeDecrypt = (v) => { try { return v ? decrypt(v) : null; } catch { return null; } };
-
-/** Facebook: every page of the account with its decrypted page token */
-const facebookPages = (account) => (account.pages || [])
-  .map((p) => ({ pageId: p.pageId, pageName: p.pageName, token: safeDecrypt(p.pageAccessToken), isSelected: p.isSelected }))
-  .filter((p) => p.pageId && p.token);
-
-/** Instagram: the IG business account id + the linked Page token */
-const instagramAuth = (account) => {
-  const page = (account.pages || [])[0];
-  return { igId: account.accountId, token: safeDecrypt(page?.pageAccessToken) || safeDecrypt(account.accessToken) };
-};
-
-/** YouTube Data API client for the account (refresh token when available) */
-const youtubeClient = async (account) => {
-  const oauth2 = new google.auth.OAuth2(process.env.YOUTUBE_CLIENT_ID, process.env.YOUTUBE_CLIENT_SECRET);
-  const refresh = safeDecrypt(account.refreshToken);
-  if (refresh) {
-    oauth2.setCredentials({ refresh_token: refresh });
-    try { await oauth2.getAccessToken(); } catch (err) {
-      throw new PlatformError('YouTube sign-in expired — reconnect YouTube', 'token', { message: err.message });
-    }
-  } else {
-    const access = safeDecrypt(account.accessToken);
-    if (!access) throw new PlatformError('YouTube is not connected', 'token');
-    oauth2.setCredentials({ access_token: access });
-  }
-  return google.youtube({ version: 'v3', auth: oauth2 });
-};
-
-/** Classify a googleapis error */
-const classifyGoogleError = (err) => {
-  if (err instanceof PlatformError) return err;
-  const status = err?.code || err?.response?.status;
-  const reason = err?.errors?.[0]?.reason || err?.response?.data?.error?.errors?.[0]?.reason || '';
-  const msg = err?.message || 'YouTube API error';
-  if (status === 401) return new PlatformError(msg, 'token');
-  if (status === 403 && /quota/i.test(reason + msg)) return new PlatformError(msg, 'rate_limit');
-  if (status === 403 && /insufficient|permission|scope|forbidden/i.test(reason + msg)) return new PlatformError(msg, 'permission');
-  if (status === 403 && /commentsDisabled/i.test(reason)) return new PlatformError(msg, 'unsupported');
-  return new PlatformError(msg, 'other');
-};
-
-/** Human message for the UI */
-const userMessage = (platform, err) => {
-  const name = { facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube' }[platform] || platform;
-  switch (err?.kind) {
-    case 'token': return `${name} sign-in expired — reconnect ${name} on the Accounts page.`;
-    case 'permission': return `${name} hasn't allowed this yet — reconnect ${name} on the Accounts page and approve all permissions.`;
-    case 'rate_limit': return `${name} is rate-limiting requests — try again in a few minutes.`;
-    default: return `${name}: ${err?.message || 'could not load data'}`;
-  }
-};
-
-module.exports = {
-  GRAPH_VERSION, PlatformError, graphGet, graphPost, graphTry, facebookPages, instagramAuth,
-  youtubeClient, classifyGoogleError, userMessage, safeDecrypt,
 };
 </file>
 
@@ -15408,461 +15676,6 @@ const upgradeRequestSchema = new mongoose.Schema({
 module.exports = mongoose.model('UpgradeRequest', upgradeRequestSchema);
 </file>
 
-<file path="backend/routes/admin.js 12-11-29-236.js">
-// routes/admin.js — your Admin page (only ADMIN_EMAILS can use these)
-// ─────────────────────────────────────────────────────────────────────────────
-// GET  /api/admin/overview                → totals for the dashboard cards
-// GET  /api/admin/creators               → 🆕 your company's creator accounts + their usage
-// POST /api/admin/creators               → 🆕 { name, email, password } create a creator account (free AI, tracked)
-// GET  /api/admin/usage?days=30           → credits used per day, active users, avg credits per AI post, top users
-// GET  /api/admin/users?search=           → users with their credit balances
-// POST /api/admin/users/:id/credits       → { post, image, video, note } add (or remove with −) credits
-// GET  /api/admin/users/:id/history       → a user's credit history
-// GET  /api/admin/requests?status=pending → upgrade / top-up requests
-// POST /api/admin/requests/:id/approve    → { note } adds the plan's credits
-// POST /api/admin/requests/:id/reject     → { note }
-// GET  /api/admin/settings                → plans, top-ups, free sign-up credits
-// PUT  /api/admin/settings                → save them
-// ─────────────────────────────────────────────────────────────────────────────
-const express        = require('express');
-const bcrypt         = require('bcryptjs');
-const { v4: uuidv4 } = require('uuid');
-const authMiddleware = require('../middleware/auth');
-const adminOnly      = require('../middleware/adminOnly');
-const credits        = require('../services/creditService');
-const User           = require('../models/User');
-const CreditWallet   = require('../models/CreditWallet');
-const CreditTransaction = require('../models/CreditTransaction');
-const UpgradeRequest = require('../models/UpgradeRequest');
-const Payment        = require('../models/Payment'); // 🆕 Razorpay
-const SocialAccount  = require('../models/SocialAccount');
-const Post           = require('../models/Post');
-const logger         = require('../utils/logger');
-
-const router = express.Router();
-router.use(authMiddleware, adminOnly);
-
-const sendError = (res, error, fallback) => {
-  const status = error.status || 500;
-  if (status >= 500) logger.error(fallback, error.message);
-  res.status(status).json({ detail: error.message || fallback });
-};
-
-const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const TZ = 'Asia/Kolkata';
-const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000);
-
-// Net credits used (usage minus refunds) per user and kind since a date
-const usageByUser = async (since, userIds = null) => {
-  const match = { type: { $in: ['usage', 'refund'] }, createdAt: { $gte: since } };
-  if (userIds) match.userId = { $in: userIds };
-  const rows = await CreditTransaction.aggregate([
-    { $match: match },
-    { $group: {
-      _id: { userId: '$userId', kind: '$kind', free: { $ifNull: ['$free', false] } },
-      used: { $sum: { $multiply: ['$amount', -1] } },
-      last: { $max: '$createdAt' },
-    } },
-  ]);
-  const { costPerCredit = {} } = await credits.getSettings();
-  const out = {};
-  for (const r of rows) {
-    const u = (out[r._id.userId] = out[r._id.userId] || { post: 0, image: 0, video: 0, total: 0, free: 0, costInr: 0, lastUsedAt: null });
-    const used = Math.max(0, r.used);
-    u[r._id.kind] += used;
-    if (r._id.free) u.free += used;                         // company / admin use (not charged)
-    u.costInr += used * (costPerCredit[r._id.kind] || 0);   // your estimated Google AI cost
-    u.total = u.post + u.image + u.video;
-    if (!u.lastUsedAt || r.last > u.lastUsedAt) u.lastUsedAt = r.last;
-  }
-  for (const u of Object.values(out)) u.costInr = Math.round(u.costInr);
-  // average credits spent for each AI-written post (post + image + video credits ÷ post credits)
-  for (const u of Object.values(out)) u.avgPerPost = u.post ? Math.round((u.total / u.post) * 100) / 100 : null;
-  return out;
-};
-
-router.get('/overview', async (req, res) => {
-  try {
-    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const IST = 330 * 60 * 1000; // midnight in India
-    const todayStart = new Date(Math.floor((Date.now() + IST) / 86400000) * 86400000 - IST);
-    const [users, pending, approved, usage, paid, connected, today] = await Promise.all([
-      User.countDocuments({}),
-      UpgradeRequest.countDocuments({ status: 'pending' }),
-      UpgradeRequest.aggregate([
-        { $match: { status: 'approved', handledAt: { $gte: since } } },
-        { $group: { _id: null, count: { $sum: 1 }, revenue: { $sum: '$price' } } },
-      ]),
-      CreditTransaction.aggregate([
-        { $match: { type: 'usage', createdAt: { $gte: since } } },
-        { $group: { _id: '$kind', used: { $sum: { $multiply: ['$amount', -1] } } } },
-      ]),
-      Payment.aggregate([
-        { $match: { status: 'paid', paidAt: { $gte: since }, gateway: { $ne: 'dummy' } } }, // test payments are not revenue
-        { $group: { _id: null, count: { $sum: 1 }, paise: { $sum: '$amount' } } },
-      ]),
-      SocialAccount.distinct('userId', { isActive: true }),
-      CreditTransaction.aggregate([
-        { $match: { type: { $in: ['usage', 'refund'] }, createdAt: { $gte: todayStart } } },
-        { $group: { _id: '$kind', used: { $sum: { $multiply: ['$amount', -1] } } } },
-      ]),
-    ]);
-    res.json({
-      users,
-      connectedUsers: connected.length, // users with at least one social account connected
-      usedToday: Object.fromEntries(credits.KINDS.map(k => [k, Math.max(0, today.find(u => u._id === k)?.used || 0)])),
-      pendingRequests: pending,
-      last30Days: {
-        approvedRequests: approved[0]?.count || 0,
-        onlinePayments: paid[0]?.count || 0,
-        revenue: (approved[0]?.revenue || 0) + Math.round((paid[0]?.paise || 0) / 100),
-        used: Object.fromEntries(credits.KINDS.map(k => [k, usage.find(u => u._id === k)?.used || 0])),
-      },
-    });
-  } catch (error) {
-    sendError(res, error, 'Failed to load overview');
-  }
-});
-
-// 🆕 Credits used per day + per user
-router.get('/usage', async (req, res) => {
-  try {
-    const days = Math.min(90, Math.max(1, Number(req.query.days) || 30));
-    const since = daysAgo(days);
-    const settings = await credits.getSettings();
-
-    const daily = await CreditTransaction.aggregate([
-      { $match: { type: { $in: ['usage', 'refund'] }, createdAt: { $gte: since } } },
-      { $group: {
-        _id: { day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: TZ } }, kind: '$kind' },
-        used: { $sum: { $multiply: ['$amount', -1] } },
-        free: { $sum: { $cond: [{ $eq: ['$free', true] }, { $multiply: ['$amount', -1] }, 0] } },
-        users: { $addToSet: '$userId' },
-      } },
-      { $sort: { '_id.day': 1 } },
-    ]);
-
-    const byDay = {};
-    for (const r of daily) {
-      const d = (byDay[r._id.day] = byDay[r._id.day] || { day: r._id.day, post: 0, image: 0, video: 0, free: 0, costInr: 0, users: new Set() });
-      d[r._id.kind] = Math.max(0, r.used);
-      d.free += Math.max(0, r.free);
-      d.costInr += Math.max(0, r.used) * (settings.costPerCredit[r._id.kind] || 0);
-      r.users.forEach(u => d.users.add(u));
-    }
-    const dayList = Object.values(byDay).map(d => ({ ...d, costInr: Math.round(d.costInr), total: d.post + d.image + d.video, activeUsers: d.users.size, users: undefined }));
-
-    const perUser = await usageByUser(since);
-    const userIds = Object.keys(perUser);
-    const totals = { post: 0, image: 0, video: 0 };
-    for (const u of Object.values(perUser)) credits.KINDS.forEach(k => { totals[k] += u[k]; });
-    const totalAll = totals.post + totals.image + totals.video;
-
-    const top = Object.entries(perUser).sort((a, b) => b[1].total - a[1].total).slice(0, 50);
-    const people = await User.find({ id: { $in: top.map(([id]) => id) } }).select('id name email').lean();
-    const byId = Object.fromEntries(people.map(p => [p.id, p]));
-    const topWallets = await CreditWallet.find({ userId: { $in: top.map(([id]) => id) } }).select('userId company').lean();
-    const companyIds = new Set(topWallets.filter(w => w.company).map(w => w.userId));
-
-    // Company / admin (free) vs paying customers
-    const all = Object.values(perUser);
-    const freeCredits = all.reduce((a, u) => a + u.free, 0);
-    const costInr = all.reduce((a, u) => a + u.costInr, 0);
-    const freeCostInr = Math.round(all.reduce((a, u) => a + (u.total ? u.costInr * (u.free / u.total) : 0), 0));
-
-    res.json({
-      days,
-      totals: { ...totals, total: totalAll },
-      activeUsers: userIds.length,
-      avgPerActiveUser: userIds.length ? Math.round((totalAll / userIds.length) * 10) / 10 : 0,
-      avgPerDay: Math.round((totalAll / days) * 10) / 10,
-      avgCreditsPerPost: totals.post ? Math.round((totalAll / totals.post) * 100) / 100 : null,
-      daily: dayList,
-      costPerCredit: settings.costPerCredit,
-      costInr,                                                   // estimated Google AI cost, all users
-      company: { credits: freeCredits, costInr: freeCostInr },  // your team's free use
-      customers: { credits: totalAll - freeCredits, costInr: costInr - freeCostInr },
-      topUsers: top.map(([id, u]) => ({
-        id,
-        name: byId[id]?.name || '',
-        email: byId[id]?.email || '(deleted user)',
-        company: companyIds.has(id) || credits.isCompanyEmail(byId[id]?.email) || credits.isAdmin(byId[id]),
-        ...u,
-      })),
-    });
-  } catch (error) {
-    sendError(res, error, 'Failed to load usage');
-  }
-});
-
-router.get('/users', async (req, res) => {
-  try {
-    const search = String(req.query.search || '').trim().slice(0, 100);
-    const filter = search
-      ? { $or: [{ email: new RegExp(escapeRegex(search), 'i') }, { name: new RegExp(escapeRegex(search), 'i') }] }
-      : {};
-    const users = await User.find(filter).sort({ createdAt: -1 }).limit(100).select('id name email createdAt').lean();
-    const ids = users.map(u => u.id);
-    const since = daysAgo(30);
-    const [wallets, accounts, usage, posts] = await Promise.all([
-      CreditWallet.find({ userId: { $in: ids } }).lean(),
-      SocialAccount.find({ userId: { $in: ids }, isActive: true }).select('userId platform').lean(),
-      usageByUser(since, ids),
-      Post.aggregate([
-        { $match: { userId: { $in: ids }, status: 'published', createdAt: { $gte: since } } },
-        { $group: { _id: '$userId', count: { $sum: 1 } } },
-      ]),
-    ]);
-    const byUser = Object.fromEntries(wallets.map(w => [w.userId, w]));
-    const platformsByUser = {};
-    for (const a of accounts) (platformsByUser[a.userId] = platformsByUser[a.userId] || new Set()).add(a.platform);
-    const postsByUser = Object.fromEntries(posts.map(p => [p._id, p.count]));
-    res.json(users.map(u => ({
-      connected: [...(platformsByUser[u.id] || [])],          // 🆕 connected platforms
-      usage30d: usage[u.id] || { post: 0, image: 0, video: 0, total: 0, avgPerPost: null, lastUsedAt: null }, // 🆕
-      publishedPosts30d: postsByUser[u.id] || 0,               // 🆕
-      id: u.id,
-      name: u.name,
-      email: u.email,
-      createdAt: u.createdAt,
-      isAdmin: credits.isAdmin(u),
-      company: credits.isCompanyEmail(u.email) || Boolean(byUser[u.id]?.company),
-      // users who never opened an AI feature have no wallet yet (they get free credits on first use)
-      wallet: byUser[u.id] ? credits.formatWallet(byUser[u.id], u) : null,
-    })));
-  } catch (error) {
-    sendError(res, error, 'Failed to load users');
-  }
-});
-
-router.post('/users/:id/credits', async (req, res) => {
-  try {
-    const user = await User.findOne({ id: req.params.id }).select('id name email').lean();
-    if (!user) return res.status(404).json({ detail: 'User not found' });
-    const { post = 0, image = 0, video = 0, note = '' } = req.body || {};
-    const amounts = { post: Math.trunc(Number(post) || 0), image: Math.trunc(Number(image) || 0), video: Math.trunc(Number(video) || 0) };
-    if (!amounts.post && !amounts.image && !amounts.video) return res.status(400).json({ detail: 'Enter how many credits to add or remove.' });
-    if (Object.values(amounts).some(n => Math.abs(n) > 100000)) return res.status(400).json({ detail: 'That number is too large.' });
-
-    const wallet = await credits.addCredits(user.id, amounts, {
-      type: 'grant',
-      note: String(note).slice(0, 300) || 'Added by admin',
-      adminId: req.user.id,
-    });
-    logger.info('🎁', `${req.user.email} changed credits for ${user.email}: ${JSON.stringify(amounts)}`);
-    res.json({ ...user, wallet: credits.formatWallet(wallet, user) });
-  } catch (error) {
-    sendError(res, error, 'Failed to update credits');
-  }
-});
-
-// 🆕 Company account on/off: unlimited free AI for your team, every use still tracked
-router.post('/users/:id/company', async (req, res) => {
-  try {
-    const user = await User.findOne({ id: req.params.id }).select('id name email').lean();
-    if (!user) return res.status(404).json({ detail: 'User not found' });
-    await credits.getWallet(user.id);
-    const company = Boolean(req.body?.company);
-    const wallet = await CreditWallet.findOneAndUpdate(
-      { userId: user.id },
-      { $set: { company, companyNote: String(req.body?.note || '').slice(0, 200), updatedAt: new Date() } },
-      { new: true }
-    );
-    logger.info('🏢', `${req.user.email} set company=${company} for ${user.email}`);
-    res.json({ ...user, wallet: credits.formatWallet(wallet, user) });
-  } catch (error) {
-    sendError(res, error, 'Failed to update the account');
-  }
-});
-
-// 🆕 Company creator accounts — separate logins for your team. Free AI, every use tracked.
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-router.get('/creators', async (req, res) => {
-  try {
-    await credits.getSettings();
-    const domains = String(process.env.COMPANY_EMAIL_DOMAINS || '').split(',').map(d => d.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
-    const walletIds = (await CreditWallet.find({ company: true }).select('userId').lean()).map(w => w.userId);
-    const domainFilter = domains.map(d => ({ email: new RegExp(`@${escapeRegex(d)}$`, 'i') }));
-    const users = await User.find({ $or: [{ id: { $in: walletIds } }, ...domainFilter] })
-      .sort({ createdAt: -1 }).limit(500).select('id name email createdAt').lean();
-    const ids = users.map(u => u.id);
-    const since = daysAgo(30);
-    const [wallets, accounts, usage, posts] = await Promise.all([
-      CreditWallet.find({ userId: { $in: ids } }).lean(),
-      SocialAccount.find({ userId: { $in: ids }, isActive: true }).select('userId platform').lean(),
-      usageByUser(since, ids),
-      Post.aggregate([
-        { $match: { userId: { $in: ids }, status: 'published', createdAt: { $gte: since } } },
-        { $group: { _id: '$userId', count: { $sum: 1 } } },
-      ]),
-    ]);
-    const walletBy = Object.fromEntries(wallets.map(w => [w.userId, w]));
-    const platformsBy = {};
-    for (const a of accounts) (platformsBy[a.userId] = platformsBy[a.userId] || new Set()).add(a.platform);
-    const postsBy = Object.fromEntries(posts.map(p => [p._id, p.count]));
-    res.json(users.map(u => ({
-      id: u.id,
-      name: u.name,
-      email: u.email,
-      createdAt: u.createdAt,
-      byDomain: !walletBy[u.id]?.company,
-      note: walletBy[u.id]?.companyNote || '',
-      connected: [...(platformsBy[u.id] || [])],
-      usage30d: usage[u.id] || { post: 0, image: 0, video: 0, total: 0, free: 0, costInr: 0, avgPerPost: null, lastUsedAt: null },
-      publishedPosts30d: postsBy[u.id] || 0,
-    })));
-  } catch (error) {
-    sendError(res, error, 'Failed to load creators');
-  }
-});
-
-router.post('/creators', async (req, res) => {
-  try {
-    const name = String(req.body?.name || '').trim().slice(0, 80);
-    const email = String(req.body?.email || '').trim().toLowerCase();
-    const password = String(req.body?.password || '');
-    const note = String(req.body?.note || '').trim().slice(0, 200);
-    if (!name) return res.status(400).json({ detail: 'Enter the creator\'s name.' });
-    if (!EMAIL_RE.test(email)) return res.status(400).json({ detail: 'Enter a valid email.' });
-
-    let user = await User.findOne({ email: new RegExp(`^${escapeRegex(email)}$`, 'i') }).select('id name email').lean();
-    let created = false;
-    if (!user) {
-      if (password.length < 8) return res.status(400).json({ detail: 'Password must be at least 8 characters.' });
-      const id = uuidv4();
-      await User.create({ id, name, email, password: await bcrypt.hash(password, 12), avatar: '', role: 'editor', createdAt: new Date() });
-      user = { id, name, email };
-      created = true;
-    }
-    await credits.getWallet(user.id);
-    const wallet = await CreditWallet.findOneAndUpdate(
-      { userId: user.id },
-      { $set: { company: true, companyNote: note || 'Company creator', updatedAt: new Date() } },
-      { new: true }
-    );
-    logger.info('🏢', `${req.user.email} ${created ? 'created' : 'converted'} creator account ${email}`);
-    res.status(created ? 201 : 200).json({ ...user, created, wallet: credits.formatWallet(wallet, user) });
-  } catch (error) {
-    if (error.code === 11000) return res.status(409).json({ detail: 'An account with this email already exists.' });
-    sendError(res, error, 'Failed to create the creator account');
-  }
-});
-
-// 🆕 Admins (ADMIN_EMAILS from .env + the ones you add here)
-router.get('/admins', async (req, res) => {
-  try {
-    const s = await credits.getSettings();
-    const fromEnv = String(process.env.ADMIN_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
-    res.json({ fromEnv, added: s.admins });
-  } catch (error) {
-    sendError(res, error, 'Failed to load admins');
-  }
-});
-
-router.put('/admins', async (req, res) => {
-  try {
-    const s = await credits.getSettings();
-    const list = Array.isArray(req.body?.admins) ? req.body.admins : [];
-    const saved = await credits.saveSettings({ ...s, admins: list }, req.user.id);
-    logger.info('🛡️', `${req.user.email} updated admins: ${saved.admins.join(', ') || '(none)'}`);
-    res.json({ added: saved.admins });
-  } catch (error) {
-    sendError(res, error, 'Failed to save admins');
-  }
-});
-
-router.get('/users/:id/history', async (req, res) => {
-  try {
-    res.json(await credits.history(req.params.id, Number(req.query.limit) || 100));
-  } catch (error) {
-    sendError(res, error, 'Failed to load history');
-  }
-});
-
-router.get('/requests', async (req, res) => {
-  try {
-    const status = String(req.query.status || 'pending');
-    const filter = status === 'all' ? {} : { status };
-    const list = await UpgradeRequest.find(filter).sort({ createdAt: -1 }).limit(200).select('-_id -__v').lean();
-    res.json(list);
-  } catch (error) {
-    sendError(res, error, 'Failed to load requests');
-  }
-});
-
-router.post('/requests/:id/approve', async (req, res) => {
-  try {
-    // Claim the request first so a double click can never add credits twice
-    const request = await UpgradeRequest.findOneAndUpdate(
-      { id: req.params.id, status: 'pending' },
-      { $set: { status: 'approved', handledBy: req.user.id, handledAt: new Date(), adminNote: String(req.body?.note || '').slice(0, 300) } },
-      { new: true }
-    );
-    if (!request) return res.status(409).json({ detail: 'This request was already handled.' });
-
-    const pack = await credits.findPack(request.planId); // may be gone if you renamed the plan since
-    const kind = pack ? pack.kind : (String(request.planId).startsWith('topup') ? 'topup' : 'plan');
-    const wallet = await credits.addCredits(request.userId, request.credits, {
-      type: kind,
-      note: `${request.planName} (₹${request.price}) approved`,
-      adminId: req.user.id,
-      requestId: request.id,
-      plan: kind === 'plan' ? request.planId : null,
-    });
-    logger.success(`Approved ${request.planName} for ${request.userEmail}`);
-    res.json({ request, wallet: credits.formatWallet(wallet, { email: request.userEmail }) });
-  } catch (error) {
-    sendError(res, error, 'Failed to approve');
-  }
-});
-
-router.post('/requests/:id/reject', async (req, res) => {
-  try {
-    const request = await UpgradeRequest.findOneAndUpdate(
-      { id: req.params.id, status: 'pending' },
-      { $set: { status: 'rejected', handledBy: req.user.id, handledAt: new Date(), adminNote: String(req.body?.note || '').slice(0, 300) } },
-      { new: true }
-    );
-    if (!request) return res.status(409).json({ detail: 'This request was already handled.' });
-    res.json({ request });
-  } catch (error) {
-    sendError(res, error, 'Failed to reject');
-  }
-});
-
-// 🆕 Razorpay payments
-router.get('/payments', async (req, res) => {
-  try {
-    const status = String(req.query.status || 'all');
-    const filter = status === 'all' ? {} : { status };
-    res.json(await Payment.find(filter).sort({ createdAt: -1 }).limit(200).select('-_id -__v').lean());
-  } catch (error) {
-    sendError(res, error, 'Failed to load payments');
-  }
-});
-
-router.get('/settings', async (req, res) => {
-  try {
-    res.json(await credits.getSettings());
-  } catch (error) {
-    sendError(res, error, 'Failed to load settings');
-  }
-});
-
-router.put('/settings', async (req, res) => {
-  try {
-    const current = await credits.getSettings();
-    // Admins are managed separately (PUT /admins) — never overwritten from the Plans form
-    res.json(await credits.saveSettings({ ...(req.body || {}), admins: current.admins }, req.user.id));
-  } catch (error) {
-    sendError(res, error, 'Failed to save settings');
-  }
-});
-
-module.exports = router;
-</file>
-
 <file path="backend/routes/adminAiCosts.js">
 // routes/adminAiCosts.js — Admin → "AI costs" (exact Google AI spend, from every recorded call)
 // Mounted inside routes/admin.js, so only admins can use it.
@@ -17237,6 +17050,134 @@ const createVideo = async ({ prompt, aspectRatio = '9:16' }) => {
 };
 
 module.exports = { IMAGE_RATIOS, VIDEO_RATIOS, writePrompt, createImage, createVideo, videoStatus: videos.getStatus };
+</file>
+
+<file path="backend/services/platformClients.js">
+// services/platformClients.js — 🆕 shared helpers for reading data from Meta & YouTube
+// Used by the real Analytics (insightsService) and the real Inbox (inboxService).
+
+const axios = require('axios');
+const { google } = require('googleapis');
+const { decrypt } = require('../utils/encryption');
+
+// Meta Graph API version. Older versions are retired by Meta, so keep this recent.
+const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v25.0';
+const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
+// 🆕 Instagram Login tokens (they start with "IG") only work on graph.instagram.com.
+//    Facebook/Page tokens ("EAA...") stay on graph.facebook.com — nothing changes for them.
+const IG_GRAPH = `https://graph.instagram.com/${GRAPH_VERSION}`;
+const isInstagramToken = (token) => typeof token === 'string' && token.startsWith('IG');
+const graphBase = (token) => (isInstagramToken(token) ? IG_GRAPH : GRAPH);
+
+// ── Errors ────────────────────────────────────────────────────
+// kind: 'permission' (the user must reconnect / grant a permission), 'token' (expired token),
+//       'rate_limit', 'unsupported' (metric/field not available), 'other'
+class PlatformError extends Error {
+  constructor(message, kind = 'other', details = {}) {
+    super(message);
+    this.kind = kind;
+    this.details = details;
+  }
+}
+
+const classifyGraphError = (err) => {
+  const e = err?.response?.data?.error || {};
+  const code = Number(e.code);
+  const msg = e.message || err.message || 'Meta API error';
+  if (code === 190 || code === 102 || e.type === 'OAuthException' && /session|expired|invalid.*token/i.test(msg)) return new PlatformError(msg, 'token', e);
+  if ([10, 200, 210, 230, 270, 283, 294].includes(code) || (code >= 200 && code <= 299)) return new PlatformError(msg, 'permission', e);
+  if ([4, 17, 32, 613, 80001, 80002, 80005, 80006].includes(code)) return new PlatformError(msg, 'rate_limit', e);
+  if (code === 100 && /metric|field|nonexisting|unsupported|deprecated/i.test(msg)) return new PlatformError(msg, 'unsupported', e);
+  return new PlatformError(msg, 'other', e);
+};
+
+/** GET on the Graph API; throws PlatformError */
+const graphGet = async (path, params = {}, timeout = 15000) => {
+  try {
+    const res = await axios.get(`${graphBase(params?.access_token)}/${String(path).replace(/^\//, '')}`, { params, timeout });
+    return res.data;
+  } catch (err) {
+    throw classifyGraphError(err);
+  }
+};
+
+/** POST on the Graph API; throws PlatformError */
+const graphPost = async (path, body = {}, timeout = 15000) => {
+  try {
+    const res = await axios.post(`${graphBase(body?.access_token)}/${String(path).replace(/^\//, '')}`, body, { timeout });
+    return res.data;
+  } catch (err) {
+    throw classifyGraphError(err);
+  }
+};
+
+/** Same as graphGet but returns null instead of throwing for unsupported metrics/fields */
+const graphTry = async (path, params) => {
+  try { return await graphGet(path, params); } catch (e) {
+    if (e.kind === 'unsupported' || e.kind === 'other') return null;
+    throw e;
+  }
+};
+
+// ── Tokens ────────────────────────────────────────────────────
+const safeDecrypt = (v) => { try { return v ? decrypt(v) : null; } catch { return null; } };
+
+/** Facebook: every page of the account with its decrypted page token */
+const facebookPages = (account) => (account.pages || [])
+  .map((p) => ({ pageId: p.pageId, pageName: p.pageName, token: safeDecrypt(p.pageAccessToken), isSelected: p.isSelected }))
+  .filter((p) => p.pageId && p.token);
+
+/** Instagram: the IG business account id + the linked Page token */
+const instagramAuth = (account) => {
+  const page = (account.pages || [])[0];
+  return { igId: account.accountId, token: safeDecrypt(page?.pageAccessToken) || safeDecrypt(account.accessToken) };
+};
+
+/** YouTube Data API client for the account (refresh token when available) */
+const youtubeClient = async (account) => {
+  const oauth2 = new google.auth.OAuth2(process.env.YOUTUBE_CLIENT_ID, process.env.YOUTUBE_CLIENT_SECRET);
+  const refresh = safeDecrypt(account.refreshToken);
+  if (refresh) {
+    oauth2.setCredentials({ refresh_token: refresh });
+    try { await oauth2.getAccessToken(); } catch (err) {
+      throw new PlatformError('YouTube sign-in expired — reconnect YouTube', 'token', { message: err.message });
+    }
+  } else {
+    const access = safeDecrypt(account.accessToken);
+    if (!access) throw new PlatformError('YouTube is not connected', 'token');
+    oauth2.setCredentials({ access_token: access });
+  }
+  return google.youtube({ version: 'v3', auth: oauth2 });
+};
+
+/** Classify a googleapis error */
+const classifyGoogleError = (err) => {
+  if (err instanceof PlatformError) return err;
+  const status = err?.code || err?.response?.status;
+  const reason = err?.errors?.[0]?.reason || err?.response?.data?.error?.errors?.[0]?.reason || '';
+  const msg = err?.message || 'YouTube API error';
+  if (status === 401) return new PlatformError(msg, 'token');
+  if (status === 403 && /quota/i.test(reason + msg)) return new PlatformError(msg, 'rate_limit');
+  if (status === 403 && /insufficient|permission|scope|forbidden/i.test(reason + msg)) return new PlatformError(msg, 'permission');
+  if (status === 403 && /commentsDisabled/i.test(reason)) return new PlatformError(msg, 'unsupported');
+  return new PlatformError(msg, 'other');
+};
+
+/** Human message for the UI */
+const userMessage = (platform, err) => {
+  const name = { facebook: 'Facebook', instagram: 'Instagram', youtube: 'YouTube' }[platform] || platform;
+  switch (err?.kind) {
+    case 'token': return `${name} sign-in expired — reconnect ${name} on the Accounts page.`;
+    case 'permission': return `${name} hasn't allowed this yet — reconnect ${name} on the Accounts page and approve all permissions.`;
+    case 'rate_limit': return `${name} is rate-limiting requests — try again in a few minutes.`;
+    default: return `${name}: ${err?.message || 'could not load data'}`;
+  }
+};
+
+module.exports = {
+  GRAPH_VERSION, IG_GRAPH, isInstagramToken, graphBase, PlatformError, graphGet, graphPost, graphTry, facebookPages, instagramAuth,
+  youtubeClient, classifyGoogleError, userMessage, safeDecrypt,
+};
 </file>
 
 <file path="backend/services/thumbnailService.js">
@@ -22785,148 +22726,6 @@ module.exports = {
   },
   plugins: [require("tailwindcss-animate")],
 }
-</file>
-
-<file path="backend/models/Post.js">
-const mongoose = require('mongoose');
-
-// ─── Per-page result (Facebook pages, LinkedIn pages, etc.) ──────────────────
-const pageResultSchema = new mongoose.Schema({
-  pageId:       { type: String },
-  pageName:     { type: String },
-  postId:       { type: String, default: null },
-  status:       { type: String, default: 'published' },
-  error:        { type: String, default: null },
-  permalinkUrl: { type: String, default: null },
-  likes:        { type: Number, default: 0 },
-  comments:     { type: Number, default: 0 },
-}, { _id: false });
-
-// ─── Per-platform publish result ──────────────────────────────────────────────
-const platformResultSchema = new mongoose.Schema({
-  platform:       { type: String },
-  accountId:      { type: String },
-  platformPostId: { type: String, default: null },
-  status:         { type: String, default: 'pending' },
-  error:          { type: String, default: null },
-  publishedAt:    { type: Date,   default: null },
-  permalinkUrl:   { type: String, default: null },
-  pages:          { type: [pageResultSchema], default: [] },
-}, { _id: false });
-
-// ─── Post ─────────────────────────────────────────────────────────────────────
-const postSchema = new mongoose.Schema({
-  id:       { type: String, required: true, unique: true },
-  userId:   { type: String, required: true, index: true },
-  content:  { type: String, required: true },
-
-  mediaUrls:    [{ type: String }],
-  mediaFormats: { type: mongoose.Schema.Types.Mixed, default: {} }, // { url: 'facebook' | 'instagram_reel' | ... }
-  mediaType:    { type: String, default: null },                     // optional override for IG media type
-
-  accountIds: [{ type: String }],
-  platforms:  [{ type: String }],
-
-  // ✅ ADDED: Required for the scheduler to know which specific pages to post to
-  selectedPages: { type: mongoose.Schema.Types.Mixed, default: {} },
-
-  // ── YouTube-specific metadata ──────────────────────────────────────────────
-  youtubeTitle: { type: String, default: null },
-  youtubeTags:  { type: [String], default: [] },
-  youtubeCategory: { type: String, default: '22' },   // '22' = People & Blogs
-  youtubePrivacy: {
-    type:    String,
-    enum:    ['public', 'unlisted', 'private'],
-    default: 'public',
-  },
-  youtubeMadeForKids: { type: Boolean, default: false },
-  youtubeThumbnail:   { type: String, default: null },
-
-  // ── Snapchat-specific options: { type: 'STORY' | 'SAVED_STORY' | 'SPOTLIGHT', title?, description? } ──
-  snapchatOptions: { type: mongoose.Schema.Types.Mixed, default: null },
-
-  status: {
-    type: String,
-    enum: ['draft', 'scheduled', 'publishing', 'published', 'failed'],
-    default: 'draft',
-  },
-
-  scheduledAt:        { type: Date },
-  publishedAt:        { type: Date },
-  syncedFromPlatform: { type: Boolean, default: false },
-
-  platformResults: { type: [platformResultSchema], default: [] },
-
-  // ── Server media retention (files in /uploads, NOT the live social posts) ──
-  // null  → use MEDIA_RETENTION_DAYS from .env (default 3)
-  // 0     → never delete this post's uploaded files
-  // n > 0 → delete the uploaded files n days after the post is published
-  mediaRetentionDays: { type: Number, default: null, min: 0 },
-  mediaDeleteOn:      { type: Date,    default: null },   // exact date/time override
-  mediaDeleted:       { type: Boolean, default: false },
-  mediaDeletedAt:     { type: Date,    default: null },
-
-  createdAt: { type: Date, default: Date.now },
-  updatedAt: { type: Date, default: Date.now },
-});
-
-// ─── Indexes ──────────────────────────────────────────────────────────────────
-postSchema.index({ status: 1, scheduledAt: 1 });
-postSchema.index({ userId: 1, createdAt: -1 });
-postSchema.index({ 'platformResults.platformPostId': 1 });
-postSchema.index({ status: 1, mediaDeleted: 1 });
-
-module.exports = mongoose.model('Post', postSchema);
-</file>
-
-<file path="backend/models/SocialAccount.js">
-// models/SocialAccount.js
-// ONLY CHANGE: added `pages` array field to store Facebook pages
-// Everything else is exactly the same as before
-
-const mongoose = require('mongoose');
-
-const socialAccountSchema = new mongoose.Schema({
-  id:             { type: String, required: true, unique: true },
-  userId:         { type: String, required: true, index: true },
-  platform: { 
-    type: String, 
-    required: true,
-    enum: ['facebook', 'instagram', 'twitter', 'linkedin', 'tiktok', 'youtube',
-           'pinterest', 'snapchat', 'reddit', 'tumblr', 'telegram', 'whatsapp_business',
-           'discord', 'twitch', 'medium', 'quora', 'vk', 'weibo', 'threads', 'mastodon',
-           'bluesky', 'behance', 'dribbble', 'github', 'producthunt']
-  },
-  accountName:    { type: String, default: '' },
-  accountId:      { type: String, default: '' },
-  profilePicture: { type: String, default: '' },
-  accessToken:    { type: String, default: '' },
-  refreshToken:   { type: String, default: '' },
-  tokenExpiry:    { type: Date, default:'' },
-  isActive:       { type: Boolean, default: true },
-  followers:      { type: Number, default: 0 },
-  connectedAt:    { type: Date, default: Date.now },
-
-  // 🆕 Last analytics sync for this account (shown on the Analytics page)
-  //   status: 'ok' | 'needs_permission' | 'error' | 'unsupported'
-  insights: {
-    status:   { type: String, default: null },
-    message:  { type: String, default: '' },
-    syncedAt: { type: Date,   default: null },
-  },
-  
-  // ── NEW: Facebook Pages this account manages ──────────────
-  pages: [{
-    pageId:          { type: String, required: true },  // e.g. "364011614307982"
-    pageName:        { type: String, default: '' },     // e.g. "MEMAT GO"
-    pageAccessToken: { type: String, default: '' },     // encrypted page token
-    category:        { type: String, default: '' },     // e.g. "E-commerce website"
-    isSelected:      { type: Boolean, default: true }   // which page to post to by default
-  }]
-  // ─────────────────────────────────────────────────────────
-});
-
-module.exports = mongoose.model('SocialAccount', socialAccountSchema);
 </file>
 
 <file path="backend/models/User.js">
@@ -29167,6 +28966,150 @@ export default function Inbox() {
     "puppeteer-extra-plugin-stealth": "^2.11.2"
   }
 }
+</file>
+
+<file path="backend/models/Post.js">
+const mongoose = require('mongoose');
+
+// ─── Per-page result (Facebook pages, LinkedIn pages, etc.) ──────────────────
+const pageResultSchema = new mongoose.Schema({
+  pageId:       { type: String },
+  pageName:     { type: String },
+  postId:       { type: String, default: null },
+  status:       { type: String, default: 'published' },
+  error:        { type: String, default: null },
+  permalinkUrl: { type: String, default: null },
+  likes:        { type: Number, default: 0 },
+  comments:     { type: Number, default: 0 },
+}, { _id: false });
+
+// ─── Per-platform publish result ──────────────────────────────────────────────
+const platformResultSchema = new mongoose.Schema({
+  platform:       { type: String },
+  accountId:      { type: String },
+  platformPostId: { type: String, default: null },
+  status:         { type: String, default: 'pending' },
+  error:          { type: String, default: null },
+  publishedAt:    { type: Date,   default: null },
+  permalinkUrl:   { type: String, default: null },
+  pages:          { type: [pageResultSchema], default: [] },
+}, { _id: false });
+
+// ─── Post ─────────────────────────────────────────────────────────────────────
+const postSchema = new mongoose.Schema({
+  id:       { type: String, required: true, unique: true },
+  userId:   { type: String, required: true, index: true },
+  content:  { type: String, required: true },
+
+  mediaUrls:    [{ type: String }],
+  mediaFormats: { type: mongoose.Schema.Types.Mixed, default: {} }, // { url: 'facebook' | 'instagram_reel' | ... }
+  mediaType:    { type: String, default: null },                     // optional override for IG media type
+
+  accountIds: [{ type: String }],
+  platforms:  [{ type: String }],
+
+  // ✅ ADDED: Required for the scheduler to know which specific pages to post to
+  selectedPages: { type: mongoose.Schema.Types.Mixed, default: {} },
+
+  // ── YouTube-specific metadata ──────────────────────────────────────────────
+  youtubeTitle: { type: String, default: null },
+  youtubeTags:  { type: [String], default: [] },
+  youtubeCategory: { type: String, default: '22' },   // '22' = People & Blogs
+  youtubePrivacy: {
+    type:    String,
+    enum:    ['public', 'unlisted', 'private'],
+    default: 'public',
+  },
+  youtubeMadeForKids: { type: Boolean, default: false },
+  youtubeThumbnail:   { type: String, default: null },
+
+  // ── Snapchat-specific options: { type: 'STORY' | 'SAVED_STORY' | 'SPOTLIGHT', title?, description? } ──
+  snapchatOptions: { type: mongoose.Schema.Types.Mixed, default: null },
+  clientRequestId: { type: String, default: null, index: true }, // 🆕 one id per form submit (stops double posts)
+
+  status: {
+    type: String,
+    enum: ['draft', 'scheduled', 'publishing', 'published', 'failed'],
+    default: 'draft',
+  },
+
+  scheduledAt:        { type: Date },
+  publishedAt:        { type: Date },
+  syncedFromPlatform: { type: Boolean, default: false },
+
+  platformResults: { type: [platformResultSchema], default: [] },
+
+  // ── Server media retention (files in /uploads, NOT the live social posts) ──
+  // null  → use MEDIA_RETENTION_DAYS from .env (default 3)
+  // 0     → never delete this post's uploaded files
+  // n > 0 → delete the uploaded files n days after the post is published
+  mediaRetentionDays: { type: Number, default: null, min: 0 },
+  mediaDeleteOn:      { type: Date,    default: null },   // exact date/time override
+  mediaDeleted:       { type: Boolean, default: false },
+  mediaDeletedAt:     { type: Date,    default: null },
+
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
+});
+
+// ─── Indexes ──────────────────────────────────────────────────────────────────
+postSchema.index({ status: 1, scheduledAt: 1 });
+postSchema.index({ userId: 1, createdAt: -1 });
+postSchema.index({ 'platformResults.platformPostId': 1 });
+postSchema.index({ status: 1, mediaDeleted: 1 });
+
+module.exports = mongoose.model('Post', postSchema);
+</file>
+
+<file path="backend/models/SocialAccount.js">
+// models/SocialAccount.js
+// ONLY CHANGE: added `pages` array field to store Facebook pages
+// Everything else is exactly the same as before
+
+const mongoose = require('mongoose');
+
+const socialAccountSchema = new mongoose.Schema({
+  id:             { type: String, required: true, unique: true },
+  userId:         { type: String, required: true, index: true },
+  platform: { 
+    type: String, 
+    required: true,
+    enum: ['facebook', 'instagram', 'twitter', 'linkedin', 'tiktok', 'youtube',
+           'pinterest', 'snapchat', 'reddit', 'tumblr', 'telegram', 'whatsapp_business',
+           'discord', 'twitch', 'medium', 'quora', 'vk', 'weibo', 'threads', 'mastodon',
+           'bluesky', 'behance', 'dribbble', 'github', 'producthunt']
+  },
+  accountName:    { type: String, default: '' },
+  accountId:      { type: String, default: '' },
+  profilePicture: { type: String, default: '' },
+  accessToken:    { type: String, default: '' },
+  loginType:      { type: String, default: null }, // 🆕 'instagram' = Instagram Login (no Facebook Page)
+  refreshToken:   { type: String, default: '' },
+  tokenExpiry:    { type: Date, default:'' },
+  isActive:       { type: Boolean, default: true },
+  followers:      { type: Number, default: 0 },
+  connectedAt:    { type: Date, default: Date.now },
+
+  // 🆕 Last analytics sync for this account (shown on the Analytics page)
+  //   status: 'ok' | 'needs_permission' | 'error' | 'unsupported'
+  insights: {
+    status:   { type: String, default: null },
+    message:  { type: String, default: '' },
+    syncedAt: { type: Date,   default: null },
+  },
+  
+  // ── NEW: Facebook Pages this account manages ──────────────
+  pages: [{
+    pageId:          { type: String, required: true },  // e.g. "364011614307982"
+    pageName:        { type: String, default: '' },     // e.g. "MEMAT GO"
+    pageAccessToken: { type: String, default: '' },     // encrypted page token
+    category:        { type: String, default: '' },     // e.g. "E-commerce website"
+    isSelected:      { type: Boolean, default: true }   // which page to post to by default
+  }]
+  // ─────────────────────────────────────────────────────────
+});
+
+module.exports = mongoose.model('SocialAccount', socialAccountSchema);
 </file>
 
 <file path="backend/routes/agent.js">
@@ -36709,859 +36652,6 @@ router.post('/media/video', authMiddleware, generateMedia('video'));
 module.exports = router;
 </file>
 
-<file path="backend/routes/scheduler.js">
-const express = require('express');
-const { v4: uuidv4 } = require('uuid');
-const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
-const Post = require('../models/Post');
-const SocialAccount = require('../models/SocialAccount');
-const User = require('../models/User'); // ✨ ADDED: User Schema to fetch publisher info
-const authMiddleware = require('../middleware/auth');
-const logger = require('../utils/logger');
-const { publishPostToPlatforms } = require('../services/publishService');
-const { encrypt, decrypt } = require('../utils/encryption');
-const axios = require('axios');
-const cache = require('../services/cacheService'); // 🆕 Redis/memory cache for live platform reads
-// 🆕 Cached YouTube list calls (search.list alone costs 100 quota units)
-const ytList = (youtube, accountId, resource, args) =>
-  cache.wrap(`yt:${accountId}:${resource}:${cache.hash(args)}`, cache.feedTtl(), async () => ({ data: (await youtube[resource].list(args)).data }));
-const sharp = require('sharp');
-
-const router = express.Router();
-
-const uploadDir = path.join(__dirname, '../uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-function getSafeShortFilename(originalname) {
-  // ✨ FIX: Strip Windows "C:\fakepath\" backslashes before processing the filename
-  const normalizedName = originalname.replace(/\\/g, '/').split('/').pop();
-  const ext = path.extname(normalizedName);
-  let baseName = path.basename(normalizedName, ext);
-  baseName = baseName.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '_');
-  if (baseName.length > 20) baseName = baseName.substring(0, 20);
-  const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-  return `${uniqueSuffix}-${baseName}${ext}`;
-}
-
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) { cb(null, uploadDir); },
-  filename: function (req, file, cb) { cb(null, getSafeShortFilename(file.originalname)); }
-});
-
-const upload = multer({
-  storage: storage,
-  limits: { fileSize: 500 * 1024 * 1024 },
-  fileFilter: function (req, file, cb) {
-    const allowedMimes = [
-      'image/jpeg', 'image/png', 'image/gif', 'image/webp',
-      'video/mp4', 'video/quicktime', 'video/x-msvideo',
-      'video/x-matroska', 'video/webm', 'video/ogg'
-    ];
-    if (allowedMimes.includes(file.mimetype)) cb(null, true);
-    else cb(new Error('Invalid file type'), false);
-  }
-});
-
-router.post('/upload', authMiddleware, (req, res) => {
-  const uploadHandler = upload.single('file');
-  uploadHandler(req, res, function (err) {
-    if (err instanceof multer.MulterError) return res.status(400).json({ detail: `Upload Error: ${err.message}` });
-    else if (err) return res.status(400).json({ detail: err.message });
-    if (!req.file) return res.status(400).json({ detail: 'No file uploaded' });
-
-    try {
-      const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
-      const isVideo = req.file.mimetype.startsWith('video');
-      res.json({
-        url: fileUrl, filename: req.file.filename, mediaType: isVideo ? 'VIDEO' : 'IMAGE',
-        mimetype: req.file.mimetype, size: req.file.size
-      });
-    } catch (error) {
-      res.status(500).json({ detail: 'Failed to process file metadata' });
-    }
-  });
-});
-
-// ✨ FORMAT POST: Now accepts dynamic publisherInfo from the DB
-const formatPost = (post, accounts = [], publisherInfo = null) => ({
-  id: post.id, userId: post.userId, content: post.content, mediaUrls: post.mediaUrls || [],
-  mediaFormats: post.mediaFormats || {}, accountIds: post.accountIds || [], platforms: post.platforms || [],
-  selectedPages: post.selectedPages || {}, // <--- ADD THIS LINE HERE
-  status: post.status, scheduledAt: post.scheduledAt?.toISOString() || null, publishedAt: post.publishedAt?.toISOString() || null,
-  
-  publisherInfo: publisherInfo, // ✨ Attached publisher data from User schema
-  
-  notSaved: post.notSaved || false, 
-  platformResults: (post.platformResults || []).map(r => ({
-    platform: r.platform, accountId: r.accountId, platformPostId: r.platformPostId || null, status: r.status, error: r.error || null,
-    publishedAt: r.publishedAt ? new Date(r.publishedAt).toISOString() : null,
-    attemptedAt: r.attemptedAt ? new Date(r.attemptedAt).toISOString() : null, 
-    likes: r.likes || null, comments: r.comments || null, views: r.views || null, 
-    pageName: r.pageName || null,
-    pages: (r.pages || []).map(p => ({ pageId: p.pageId, pageName: p.pageName, postId: p.postId || null, status: p.status, error: p.error || null }))
-  })),
-  createdAt: post.createdAt?.toISOString ? post.createdAt.toISOString() : post.createdAt,
-  updatedAt: post.updatedAt?.toISOString ? post.updatedAt.toISOString() : post.updatedAt,
-  accounts, youtubeTitle: post.youtubeTitle || '', youtubeTags: Array.isArray(post.youtubeTags) ? post.youtubeTags : [],
-  youtubeCategory: post.youtubeCategory || '22', youtubePrivacy: post.youtubePrivacy || 'public',
-  youtubeMadeForKids: post.youtubeMadeForKids || false, youtubeThumbnail: post.youtubeThumbnail || null
-});
-
-const getAccountsForPublish = async (accountIds, selectedPageIds = {}) => {
-  const accounts = [];
-  
-  // Make sure we have a clean object
-  const safeSelectedPages = selectedPageIds instanceof Map 
-    ? Object.fromEntries(selectedPageIds) 
-    : (selectedPageIds?.toObject ? selectedPageIds.toObject() : selectedPageIds);
-
-  for (const accId of accountIds) {
-    const acc = await SocialAccount.findOne({ id: accId }).select('-_id -__v');
-    if (!acc) continue;
-    
-    let accObj = acc.toObject ? acc.toObject() : acc;
-    
-    if (accObj.platform === 'facebook' && accObj.pages?.length) {
-      // Force accId to string to guarantee we find the array
-      const chosenIds = safeSelectedPages[String(accId)] || [];
-      
-      accObj.pages = accObj.pages.map(p => ({ 
-        ...p, 
-        // ✨ THE FIX: Force both IDs to Strings so they match perfectly!
-        isSelected: chosenIds.some(id => String(id) === String(p.pageId))
-      }));
-    } else if (accObj.pages?.length) {
-      accObj.pages = accObj.pages.map(p => ({ ...p, isSelected: true }));
-    }
-    
-    accounts.push(accObj);
-  }
-  
-  accounts.sort((a, b) => {
-    if (a.platform === 'twitter' && b.platform !== 'twitter') return 1;  
-    if (a.platform !== 'twitter' && b.platform === 'twitter') return -1; 
-    return 0; 
-  });
-
-  return accounts;
-};
-
-const safeAccount = (acc) => ({
-  id: acc.id, accountId: acc.accountId, accountName: acc.accountName, profilePicture: acc.profilePicture, platform: acc.platform,
-  pages: (acc.pages || []).map(p => ({ pageId: p.pageId, pageName: p.pageName, category: p.category, isSelected: p.isSelected }))
-});
-
-const getPageTokenForPost = (account, platformPostId) => {
-  const pageId = platformPostId?.split('_')[0];
-  if (!pageId) return null;
-  const page = (account.pages || []).find(p => p.pageId === pageId);
-  return page?.pageAccessToken ? decrypt(page.pageAccessToken) : null;
-};
-
-const withAttemptTimestamp = (platformResults = []) => {
-  const now = new Date();
-  return platformResults.map(r => ({ ...r, attemptedAt: r.attemptedAt || now }));
-};
-
-// ✨ THE CRON GUARD: Prevents the 1-minute timer from overlapping itself!
- let isCronRunning = false; 
-
-const processScheduledPosts = async () => {
-  // If the server is still busy uploading a heavy video, skip this minute entirely.
-
-  if (isCronRunning) return; 
-  
-  isCronRunning = true; // Lock the gate
-  
-  try {
-    const now = new Date();
-    
-    while (true) {
-      // 🔒 ATOMIC LOCK: Instantly change to 'published' so no other system can touch it
-      const postDoc = await Post.findOneAndUpdate(
-        { status: 'scheduled', scheduledAt: { $lte: now } },
-        { $set: { status: 'published', updatedAt: new Date() } },
-        { new: true } 
-      );
-
-      // If no more scheduled posts are found, break the loop
-      if (!postDoc) break; 
-
-      try {
-        // Strip Mongoose wrappers so it behaves perfectly for the publisher
-        const post = postDoc.toObject();
-
-        let safeSelectedPages = {};
-        if (post.selectedPages && post.selectedPages instanceof Map) {
-          safeSelectedPages = Object.fromEntries(post.selectedPages);
-        } else if (post.selectedPages) {
-          safeSelectedPages = JSON.parse(JSON.stringify(post.selectedPages));
-        }
-
-        // Pass the perfectly cleaned universal object down to the accounts function
-        const accountsFull = await getAccountsForPublish(post.accountIds || [], safeSelectedPages);
-        const result = await publishPostToPlatforms(post, accountsFull);
-        
-        // Update the database with the final platform metadata (links, timestamps)
-        await Post.updateOne({ id: post.id }, { 
-          status:          result.status, // Remains 'published', or updates to 'failed' if all platforms crashed
-          platformResults: withAttemptTimestamp(result.platformResults),
-          publishedAt:     new Date()
-        });
-        
-      } catch (uploadError) {
-        logger.error(`Scheduled upload failed for post ${postDoc.id}:`, uploadError);
-        // Rollback to 'failed' if a catastrophic crash happens during upload
-        await Post.updateOne({ id: postDoc.id }, { 
-          status: 'failed', 
-          error:  uploadError.message || 'Scheduled publish failed'
-        });
-      }
-    }
-  } catch (error) {
-    logger.error('Error processing scheduled posts', error);
-  } finally {
-    // ✨ UNLOCK THE GATE: The uploads are 100% finished, the next minute can run normally
-    isCronRunning = false;
-  }
-};
-
-// Run scheduled posts processor every minute
- setInterval(processScheduledPosts, 5 * 60000);
-
-const STALE_PUBLISHING_MINUTES = 10;
-const recoverStuckPosts = async () => {
-  try {
-    const staleCutoff = new Date(Date.now() - STALE_PUBLISHING_MINUTES * 60000);
-    const stuckPosts = await Post.find({ status: 'publishing', updatedAt: { $lte: staleCutoff } });
-    for (const post of stuckPosts) {
-      await Post.updateOne({ id: post.id }, { status: 'failed' });
-    }
-  } catch (error) {
-    logger.error('Error recovering stuck posts', error);
-  }
-};
-setInterval(recoverStuckPosts, 5 * 60000);
-
-router.get('/', authMiddleware, async (req, res) => {
-  try {
-    const query = { userId: req.user.id };
-    const conditions = [];
-
-    if (req.query.status && req.query.status !== 'all') query.status = req.query.status;
-    if (req.query.platform && req.query.platform !== 'all') query.platforms = req.query.platform;
-    if (req.query.channel && req.query.channel !== 'all') {
-      conditions.push({ $or: [{ accountIds: req.query.channel }, { 'platformResults.pageId': req.query.channel }, { 'platformResults.accountId': req.query.channel }] });
-    }
-    if (req.query.search && req.query.search.trim() !== '') {
-      const searchRegex = new RegExp(req.query.search, 'i');
-      conditions.push({ $or: [{ content: searchRegex }, { youtubeTitle: searchRegex }, { 'platformResults.pageName': searchRegex }] });
-    }
-    if (conditions.length > 0) query.$and = conditions;
-
-    const page  = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 10;
-    const skip  = (page - 1) * limit;
-
-    const allAccounts = await SocialAccount.find({ userId: req.user.id, isActive: true });
-    
-    // ✨ FIX: Lookup the user from the database to attach their info to the posts
-    const currentUser = await User.findOne({ id: req.user.id }).select('name email');
-    const publisherInfo = {
-      name: currentUser ? currentUser.name : req.user.name,
-      email: currentUser ? currentUser.email : req.user.email
-    };
-
-    let livePlatformPosts = [];
-
-    if (page === 1 && !req.query.search) {
-      let fbAccounts = allAccounts.filter(a => a.platform === 'facebook');
-      let igAccounts = allAccounts.filter(a => a.platform === 'instagram');
-      let ytAccounts = allAccounts.filter(a => a.platform === 'youtube');
-      let twAccounts = allAccounts.filter(a => a.platform === 'twitter'); 
-
-      const reqPlatform = req.query.platform;
-      const reqChannel = req.query.channel;
-
-      if (reqPlatform && reqPlatform !== 'all') {
-        if (reqPlatform !== 'facebook') fbAccounts = [];
-        if (reqPlatform !== 'instagram') igAccounts = [];
-        if (reqPlatform !== 'youtube') ytAccounts = [];
-        if (reqPlatform !== 'twitter') twAccounts = []; 
-      }
-      if (reqChannel && reqChannel !== 'all') {
-        fbAccounts = fbAccounts.filter(a => a.id === reqChannel || a.accountId === reqChannel || a.pages?.some(p => p.pageId === reqChannel));
-        igAccounts = igAccounts.filter(a => a.id === reqChannel || a.accountId === reqChannel || a.pages?.some(p => p.pageId === reqChannel));
-        ytAccounts = ytAccounts.filter(a => a.id === reqChannel || a.accountId === reqChannel);
-        twAccounts = twAccounts.filter(a => a.id === reqChannel || a.accountId === reqChannel); 
-      }
-
-      const fbPostMetaMap = {};
-      for (const account of fbAccounts) {
-        for (const page of account.pages || []) {
-          if (!page.pageAccessToken) continue;
-          try {
-            const pageToken = decrypt(page.pageAccessToken);
-            const fbRes = await cache.cachedGet(`https://graph.facebook.com/v19.0/${page.pageId}/feed`, { params: { fields: 'id,message,story,created_time,full_picture,permalink_url', limit: 5, access_token: pageToken } });
-            for (const fbPost of fbRes.data?.data || []) { fbPostMetaMap[fbPost.id] = { accountId: account.id, accountName: account.accountName, pageId: page.pageId, pageName: page.pageName, content: fbPost.message || fbPost.story || '', mediaUrls: fbPost.full_picture ? [fbPost.full_picture] : [], createdTime: fbPost.created_time, permalinkUrl: fbPost.permalink_url || null }; }
-          } catch (err) {}
-        }
-      }
-
-      const igPostMetaMap = {};
-      for (const account of igAccounts) {
-        const page = (account.pages || [])[0];
-        if (!page?.pageAccessToken) continue;
-        try {
-          const pageToken = decrypt(page.pageAccessToken);
-          const igRes = await cache.cachedGet(`https://graph.facebook.com/v19.0/${account.accountId}/media`, { params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp', limit: 5, access_token: pageToken } });
-          for (const igPost of igRes.data?.data || []) { igPostMetaMap[igPost.id] = { accountId: account.id, accountName: account.accountName, igUsername: account.igUsername || '', pageId: page.pageId, pageName: page.pageName, content: igPost.caption || '', mediaType: igPost.media_type || 'IMAGE', mediaUrls: igPost.media_url ? [igPost.media_url] : [], thumbnailUrl: igPost.thumbnail_url || null, createdTime: igPost.timestamp, permalinkUrl: igPost.permalink || null }; }
-        } catch (err) {}
-      }
-
-      const ytPostMetaMap = {};
-      if (ytAccounts.length > 0) {
-        const { google } = require('googleapis');
-        for (const account of ytAccounts) {
-          try {
-            const oauth2Client = new google.auth.OAuth2(process.env.YOUTUBE_CLIENT_ID, process.env.YOUTUBE_CLIENT_SECRET);
-            oauth2Client.setCredentials({ access_token: decrypt(account.accessToken), refresh_token: account.refreshToken ? decrypt(account.refreshToken) : undefined });
-            const youtube = google.youtube({ version: 'v3', auth: oauth2Client });
-            const searchRes = await ytList(youtube, account.id, 'search', { part: 'snippet', forMine: true, type: 'video', order: 'date' });
-            const videoIds = searchRes.data.items.map(item => item.id.videoId).filter(Boolean);
-            if (videoIds.length > 0) {
-              const videoRes = await ytList(youtube, account.id, 'videos', { part: 'snippet', id: videoIds.join(',') });
-              for (const ytPost of videoRes.data.items || []) { ytPostMetaMap[ytPost.id] = { accountId: account.id, accountName: account.name || account.accountName, youtubeTitle: ytPost.snippet.title, content: ytPost.snippet.description || '', mediaUrls: ytPost.snippet.thumbnails?.high?.url ? [ytPost.snippet.thumbnails.high.url] : [], mediaType: 'VIDEO', createdTime: ytPost.snippet.publishedAt, permalinkUrl: `https://www.youtube.com/watch?v=${ytPost.id}` }; }
-            }
-          } catch (err) {}
-        }
-      }
-
-      const twPostMetaMap = {};
-      for (const account of twAccounts) {
-        try {
-          const accessToken = decrypt(account.accessToken);
-          const twRes = await cache.cachedGet(`https://api.x.com/2/users/${account.accountId}/tweets`, {
-            headers: { Authorization: `Bearer ${accessToken}` },
-            params: { max_results: 5, 'tweet.fields': 'created_at,public_metrics,attachments', expansions: 'attachments.media_keys', 'media.fields': 'url,preview_image_url,type' },
-            timeout: 15000
-          });
-          const mediaMap = {};
-          (twRes.data?.includes?.media || []).forEach(m => { mediaMap[m.media_key] = m; });
-          for (const tweet of twRes.data?.data || []) {
-            const mediaUrls = (tweet.attachments?.media_keys || []).map(k => mediaMap[k]?.url || mediaMap[k]?.preview_image_url).filter(Boolean);
-            twPostMetaMap[tweet.id] = { accountId: account.id, accountName: account.accountName, content: tweet.text || '', mediaUrls, createdTime: tweet.created_at, permalinkUrl: `https://x.com/i/status/${tweet.id}`, likes: tweet.public_metrics?.like_count ?? 0, comments: tweet.public_metrics?.reply_count ?? 0, views: tweet.public_metrics?.impression_count ?? 0 };
-          }
-        } catch (err) {}
-      }
-
-      const distinctPlatformPostIds = await Post.distinct('platformResults.platformPostId', { userId: req.user.id });
-      const dbPlatformPostIds = new Set(distinctPlatformPostIds);
-
-      const statusFilterAllowsLive = !req.query.status || req.query.status === 'all' || req.query.status === 'published';
-
-      if (statusFilterAllowsLive) {
-        for (const [fbPostId, meta] of Object.entries(fbPostMetaMap)) {
-          if (dbPlatformPostIds.has(fbPostId) || !meta.content.trim()) continue;
-          const postTimeIso = new Date(meta.createdTime).toISOString();
-          livePlatformPosts.push({
-            id: `live-facebook-${fbPostId}`, userId: req.user.id, content: meta.content, mediaUrls: meta.mediaUrls, mediaFormats: {},
-            accountIds: [meta.accountId], platforms: ['facebook'], status: 'published', scheduledAt: null, publishedAt: postTimeIso,
-            notSaved: true, publisherInfo,
-            platformResults: [{
-              platform: 'facebook', accountId: meta.accountId, platformPostId: fbPostId, status: 'published', error: null,
-              publishedAt: postTimeIso, attemptedAt: postTimeIso, pageName: meta.pageName, permalinkUrl: meta.permalinkUrl,
-              likes: null, comments: null, views: null, pages: [{ pageId: meta.pageId, pageName: meta.pageName, postId: fbPostId, status: 'published', error: null }]
-            }],
-            createdAt: postTimeIso, updatedAt: postTimeIso, accounts: [{ id: meta.accountId, accountName: meta.accountName, platform: 'facebook', pages: [{ pageId: meta.pageId, pageName: meta.pageName }] }]
-          });
-        }
-        for (const [igPostId, meta] of Object.entries(igPostMetaMap)) {
-          if (dbPlatformPostIds.has(igPostId) || (!meta.content.trim() && !meta.mediaUrls.length)) continue;
-          const postTimeIso = new Date(meta.createdTime).toISOString();
-          livePlatformPosts.push({
-            id: `live-instagram-${igPostId}`, userId: req.user.id, content: meta.content, mediaUrls: meta.mediaUrls, mediaFormats: {},
-            accountIds: [meta.accountId], platforms: ['instagram'], status: 'published', scheduledAt: null, publishedAt: postTimeIso,
-            notSaved: true, publisherInfo,
-            platformResults: [{
-              platform: 'instagram', accountId: meta.accountId, platformPostId: igPostId, status: 'published', error: null,
-              publishedAt: postTimeIso, attemptedAt: postTimeIso, pageName: meta.pageName, permalinkUrl: meta.permalinkUrl,
-              likes: null, comments: null, views: null, pages: [{ pageId: meta.pageId, pageName: meta.pageName, postId: igPostId, status: 'published', error: null }]
-            }],
-            createdAt: postTimeIso, updatedAt: postTimeIso, accounts: [{ id: meta.accountId, accountName: meta.accountName, platform: 'instagram', pages: [{ pageId: meta.pageId, pageName: meta.pageName }] }]
-          });
-        }
-        for (const [ytPostId, meta] of Object.entries(ytPostMetaMap)) {
-          if (dbPlatformPostIds.has(ytPostId)) continue;
-          const postTimeIso = new Date(meta.createdTime).toISOString();
-          livePlatformPosts.push({
-            id: `live-youtube-${ytPostId}`, userId: req.user.id, content: meta.content, mediaUrls: meta.mediaUrls, mediaFormats: {},
-            accountIds: [meta.accountId], platforms: ['youtube'], status: 'published', scheduledAt: null, publishedAt: postTimeIso,
-            notSaved: true, publisherInfo,
-            platformResults: [{
-              platform: 'youtube', accountId: meta.accountId, platformPostId: ytPostId, status: 'published', error: null,
-              publishedAt: postTimeIso, attemptedAt: postTimeIso, pageName: meta.accountName, permalinkUrl: meta.permalinkUrl,
-              likes: null, comments: null, views: null, pages: []
-            }],
-            createdAt: postTimeIso, updatedAt: postTimeIso, accounts: [{ id: meta.accountId, accountName: meta.accountName, platform: 'youtube', pages: [] }],
-            youtubeTitle: meta.youtubeTitle || ''
-          });
-        }
-        for (const [twPostId, meta] of Object.entries(twPostMetaMap)) {
-          if (dbPlatformPostIds.has(twPostId) || (!meta.content.trim() && !meta.mediaUrls.length)) continue;
-          const postTimeIso = new Date(meta.createdTime).toISOString();
-          livePlatformPosts.push({
-            id: `live-twitter-${twPostId}`, userId: req.user.id, content: meta.content, mediaUrls: meta.mediaUrls, mediaFormats: {},
-            accountIds: [meta.accountId], platforms: ['twitter'], status: 'published', scheduledAt: null, publishedAt: postTimeIso,
-            notSaved: true, publisherInfo,
-            platformResults: [{
-              platform: 'twitter', accountId: meta.accountId, platformPostId: twPostId, status: 'published', error: null,
-              publishedAt: postTimeIso, attemptedAt: postTimeIso, pageName: meta.accountName, permalinkUrl: meta.permalinkUrl,
-              likes: meta.likes, comments: meta.comments, views: meta.views, pages: []
-            }],
-            createdAt: postTimeIso, updatedAt: postTimeIso, accounts: [{ id: meta.accountId, accountName: meta.accountName, platform: 'twitter', pages: [] }]
-          });
-        }
-      }
-
-      livePlatformPosts.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
-    }
-
-    const totalPosts = await Post.countDocuments(query);
-    const paginatedPosts = await Post.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).select('-_id -__v');
-
-    const liveStatsMap = {};
-    const statPromises = [];
-    const ytBatchIds = [];
-    let ytClientAccount = null;
-
-    for (const post of paginatedPosts) {
-      for (const r of post.platformResults || []) {
-        if (!r.platformPostId || r.status !== 'published') continue;
-        const account = allAccounts.find(a => a.id === r.accountId);
-        if (!account) continue;
-
-        if (r.platform === 'facebook') {
-          const pageToken = getPageTokenForPost(account, r.platformPostId);
-          if (pageToken) statPromises.push(cache.cachedGet(`https://graph.facebook.com/v19.0/${r.platformPostId}?fields=likes.summary(true),comments.summary(true)&access_token=${pageToken}`).then(res => { liveStatsMap[r.platformPostId] = { likes: res.data.likes?.summary?.total_count || 0, comments: res.data.comments?.summary?.total_count || 0 }; }).catch(() => {}));
-        } else if (r.platform === 'instagram') {
-          const pageToken = getPageTokenForPost(account, r.platformPostId) || (account.pages?.[0]?.pageAccessToken ? decrypt(account.pages[0].pageAccessToken) : null);
-          if (pageToken) statPromises.push(cache.cachedGet(`https://graph.facebook.com/v19.0/${r.platformPostId}?fields=like_count,comments_count&access_token=${pageToken}`).then(res => { liveStatsMap[r.platformPostId] = { likes: res.data.like_count || 0, comments: res.data.comments_count || 0 }; }).catch(() => {}));
-        } else if (r.platform === 'youtube') {
-          ytBatchIds.push(r.platformPostId);
-          ytClientAccount = ytClientAccount || account;
-        } else if (r.platform === 'twitter') {
-          try {
-            const accessToken = decrypt(account.accessToken);
-            statPromises.push(cache.cachedGet(`https://api.x.com/2/tweets/${r.platformPostId}`, { headers: { Authorization: `Bearer ${accessToken}` }, params: { 'tweet.fields': 'public_metrics' }, timeout: 15000 }).then(res => { const m = res.data?.data?.public_metrics; if (m) liveStatsMap[r.platformPostId] = { likes: m.like_count || 0, comments: m.reply_count || 0, views: m.impression_count || 0 }; }).catch(() => {}));
-          } catch (err) {}
-        }
-      }
-    }
-
-    if (ytBatchIds.length > 0 && ytClientAccount) {
-      try {
-        const { google } = require('googleapis');
-        const oauth2Client = new google.auth.OAuth2(process.env.YOUTUBE_CLIENT_ID, process.env.YOUTUBE_CLIENT_SECRET);
-        oauth2Client.setCredentials({ access_token: decrypt(ytClientAccount.accessToken), refresh_token: ytClientAccount.refreshToken ? decrypt(ytClientAccount.refreshToken) : undefined });
-        const youtube = google.youtube({ version: 'v3', auth: oauth2Client });
-        statPromises.push(ytList(youtube, ytClientAccount.id, 'videos', { part: 'statistics', id: ytBatchIds.join(',') }).then(res => { for (const item of res.data.items || []) { liveStatsMap[item.id] = { likes: Number(item.statistics?.likeCount) || 0, comments: Number(item.statistics?.commentCount) || 0, views: Number(item.statistics?.viewCount) || 0 }; } }).catch(() => {}));
-      } catch (err) {}
-    }
-
-    await Promise.all(statPromises);
-
-    const postsResult = [];
-    for (const post of paginatedPosts) {
-      let dbModified = false;
-      const accounts = [];
-      for (const accId of post.accountIds || []) {
-        const acc = allAccounts.find(a => a.id === accId);
-        if (acc) accounts.push(safeAccount(acc));
-      }
-
-      const enrichedResults = (post.platformResults || []).map(r => {
-        const liveStats = liveStatsMap[r.platformPostId];
-        if (liveStats) { r.likes = liveStats.likes; r.comments = liveStats.comments; if (liveStats.views !== undefined) r.views = liveStats.views; dbModified = true; }
-        const account = allAccounts.find(a => a.id === r.accountId);
-        const pageName = r.pages?.[0]?.pageName || r.pageName || account?.accountName || null;
-        return { platform: r.platform, accountId: r.accountId, platformPostId: r.platformPostId || null, status: r.status, error: r.error || null, publishedAt: r.publishedAt ? new Date(r.publishedAt).toISOString() : null, attemptedAt: r.attemptedAt ? new Date(r.attemptedAt).toISOString() : null, pageName: pageName, permalinkUrl: r.permalinkUrl || (r.platform === 'twitter' ? `https://x.com/i/status/${r.platformPostId}` : null), likes: r.likes ?? null, comments: r.comments ?? null, views: r.views ?? null, pages: (r.pages || []).map(p => ({ pageId: p.pageId, pageName: p.pageName, postId: p.postId || null, status: p.status, error: p.error || null })) };
-      });
-
-      if (dbModified) Post.updateOne({ id: post.id }, { platformResults: post.platformResults }).catch(()=>{});
-      
-      // ✨ FIX: Map the publisher info straight into the formatted result
-      postsResult.push({ ...formatPost(post, accounts, publisherInfo), platformResults: enrichedResults });
-    }
-
-    const finalPosts = (page === 1 && !req.query.search) ? [...postsResult, ...livePlatformPosts] : postsResult;
-    res.json({ posts: finalPosts, pagination: { total: totalPosts, page, limit, totalPages: Math.ceil(totalPosts / limit) } });
-  } catch (error) { res.status(500).json({ detail: 'Failed to get posts' }); }
-});
-
-// ════════════════════════════════════════════════════════════
-// 🆕 GET /api/scheduler/calendar — posts grouped by day for the Scheduler calendar
-//   ?from=ISO&to=ISO      visible range (the calendar sends the whole 6-week grid)
-//   ?month=12&year=2026   fallback when from/to are not sent
-//   ?tz=Asia/Calcutta     day boundaries in the viewer's timezone (default: Asia/Calcutta)
-// Response: { "2026-12-05": [post, …], … }  — each post is a light summary.
-// Must stay ABOVE '/:postId', otherwise "calendar" is treated as a post id.
-// ════════════════════════════════════════════════════════════
-router.get('/calendar', authMiddleware, async (req, res) => {
-  try {
-    let tz = String(req.query.tz || 'Asia/Calcutta');
-    try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); } catch { tz = 'Asia/Calcutta'; }
-
-    let from = req.query.from ? new Date(req.query.from) : null;
-    let to   = req.query.to   ? new Date(req.query.to)   : null;
-    if (!from || isNaN(from) || !to || isNaN(to)) {
-      const month = Math.min(Math.max(parseInt(req.query.month, 10) || (new Date().getMonth() + 1), 1), 12);
-      const year  = parseInt(req.query.year, 10) || new Date().getFullYear();
-      // pad a week each side so overflow days of the grid are filled too
-      from = new Date(Date.UTC(year, month - 1, 1) - 7 * 864e5);
-      to   = new Date(Date.UTC(year, month, 1) + 7 * 864e5);
-    }
-    if (to - from > 100 * 864e5) to = new Date(from.getTime() + 100 * 864e5); // keep queries small
-
-    // A post belongs to the day it publishes (scheduled), published, or was created (draft)
-    const posts = await Post.find({
-      userId: req.user.id,
-      $or: [
-        { scheduledAt: { $gte: from, $lt: to } },
-        { publishedAt: { $gte: from, $lt: to } },
-        { status: { $in: ['draft', 'failed'] }, scheduledAt: null, createdAt: { $gte: from, $lt: to } },
-      ],
-    })
-      .select('id content youtubeTitle status platforms mediaUrls youtubeThumbnail scheduledAt publishedAt createdAt platformResults.platform platformResults.status platformResults.permalinkUrl platformResults.platformPostId')
-      .sort({ scheduledAt: 1, publishedAt: 1, createdAt: 1 })
-      .limit(1500)
-      .lean();
-
-    const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-    const byDay = {};
-    for (const p of posts) {
-      const when = p.status === 'published' || p.status === 'failed'
-        ? (p.publishedAt || p.scheduledAt || p.createdAt)
-        : (p.scheduledAt || p.createdAt);
-      if (!when || when < from || when >= to) continue;
-      const key = dayKey(new Date(when));
-      (byDay[key] = byDay[key] || []).push({
-        id:           p.id,
-        content:      (p.content || '').slice(0, 280),
-        youtubeTitle: p.youtubeTitle || null,
-        status:       p.status,
-        platforms:    p.platforms || [],
-        thumbnail:    p.youtubeThumbnail || (p.mediaUrls || []).find((u) => !/\.(mp4|mov|webm|avi|mkv)(\?|$)/i.test(u)) || null,
-        hasVideo:     (p.mediaUrls || []).some((u) => /\.(mp4|mov|webm|avi|mkv)(\?|$)/i.test(u)),
-        mediaCount:   (p.mediaUrls || []).length,
-        at:           when,
-        scheduledAt:  p.scheduledAt || null,
-        publishedAt:  p.publishedAt || null,
-        results:      (p.platformResults || []).map((r) => ({ platform: r.platform, status: r.status, permalinkUrl: r.permalinkUrl || null, platformPostId: r.platformPostId || null })),
-      });
-    }
-    res.json(byDay);
-  } catch (error) {
-    logger.error('Failed to load calendar', error);
-    res.status(500).json({ detail: 'Failed to load calendar' });
-  }
-});
-
-router.get('/:postId', authMiddleware, async (req, res) => {
-  try {
-    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id }).select('-_id -__v');
-    if (!post) return res.status(404).json({ detail: 'Post not found' });
-    const accounts = [];
-    for (const accId of post.accountIds || []) {
-      const acc = await SocialAccount.findOne({ id: accId }).select('-accessToken -refreshToken -_id -__v');
-      if (acc) accounts.push(safeAccount(acc));
-    }
-    const currentUser = await User.findOne({ id: req.user.id });
-    const publisherInfo = { name: currentUser?.name || req.user.name, email: currentUser?.email || req.user.email };
-    const baseFormattedPost = formatPost(post, accounts, publisherInfo);
-    const isYoutubePost = post.platforms?.includes('youtube');
-    const dynamicThumbnail = post.youtubeThumbnail || (isYoutubePost ? post.mediaUrls?.[0] : null);
-    res.json({ ...baseFormattedPost, youtubeTitle: post.youtubeTitle || '', youtubeTags: Array.isArray(post.youtubeTags) ? post.youtubeTags : [], youtubeCategory: post.youtubeCategory || '22', youtubePrivacy: post.youtubePrivacy || 'public', youtubeMadeForKids: post.youtubeMadeForKids || false, youtubeThumbnail: dynamicThumbnail });
-  } catch (error) { res.status(500).json({ detail: 'Failed to get post' }); }
-});
-
-router.post('/', authMiddleware, async (req, res) => {
-  try {
-    const { content, accountIds, mediaUrls = [], mediaFormats = {}, status = 'draft', scheduledAt, selectedPages = {}, youtubeTitle, youtubeTags = [], youtubeCategory = '22', youtubePrivacy = 'public', youtubeMadeForKids = false, youtubeThumbnail } = req.body;
-    
-    if (!content && !youtubeTitle) return res.status(400).json({ detail: 'Content or Title is required' });
-    if (!accountIds || accountIds.length === 0) return res.status(400).json({ detail: 'At least one account must be selected' });
-
-    const tenSecondsAgo = new Date(Date.now() - 10000);
-    const duplicatePost = await Post.findOne({ userId: req.user.id, content: content?.trim(), createdAt: { $gte: tenSecondsAgo } });
-
-    if (duplicatePost) return res.status(409).json({ detail: 'Duplicate post detected. Please wait a moment before posting again.' });
-
-    const platforms = [];
-    for (const accId of accountIds) {
-      const acc = await SocialAccount.findOne({ id: accId }).select('platform');
-      if (acc) platforms.push(acc.platform);
-    }
-
-    const hasYoutube = platforms.includes('youtube');
-    if (hasYoutube && (!youtubeTitle || !youtubeTitle.trim())) return res.status(400).json({ detail: 'YouTube video title is required' });
-    if (hasYoutube && !['public', 'unlisted', 'private'].includes(youtubePrivacy)) return res.status(400).json({ detail: 'Invalid YouTube privacy value' });
-
-    const postId = uuidv4();
-    const now = new Date();
-    const scheduledDate = scheduledAt ? new Date(scheduledAt) : null;
-    let postStatus = status;
-    if (scheduledDate && scheduledDate > now) postStatus = 'scheduled';
-    else if (status === 'published' || (scheduledDate && scheduledDate <= now)) postStatus = 'publishing';
-
-    const post = new Post({
-      id: postId, userId: req.user.id, content, mediaUrls, mediaFormats, accountIds, platforms, selectedPages, status: postStatus,
-      scheduledAt: scheduledDate, platformResults: [], createdAt: now, updatedAt: now,
-      youtubeTitle: youtubeTitle || null, youtubeTags: Array.isArray(youtubeTags) ? youtubeTags : [], youtubeCategory: youtubeCategory || '22',
-      youtubePrivacy: youtubePrivacy || 'public', youtubeMadeForKids: Boolean(youtubeMadeForKids), youtubeThumbnail: youtubeThumbnail || null
-    });
-    await post.save();
-
-    if (postStatus === 'publishing') {
-      try {
-        const accountsFull = await getAccountsForPublish(accountIds, selectedPages);
-        console.log("accountsFull",accountsFull)
-        const result = await publishPostToPlatforms(post, accountsFull);
-        post.status = result.status;
-        post.platformResults = withAttemptTimestamp(result.platformResults);
-        post.publishedAt = new Date();
-        await Post.updateOne({ id: postId }, { status: result.status, platformResults: post.platformResults, publishedAt: post.publishedAt });
-      } catch (publishError) {
-        post.status = 'failed';
-        await Post.updateOne({ id: postId }, { status: 'failed' });
-      }
-    }
-    
-    const currentUser = await User.findOne({ id: req.user.id });
-    const publisherInfo = { name: currentUser?.name || req.user.name, email: currentUser?.email || req.user.email };
-    res.status(201).json(formatPost(post, [], publisherInfo));
-  } catch (error) { res.status(500).json({ detail: 'Failed to create post' }); }
-});
-
-router.delete('/:postId', authMiddleware, async (req, res) => {
-  try {
-    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
-    if (!post) return res.status(404).json({ detail: 'Post not found' });
-    const deleteFromPlatform = req.query.deleteFromPlatform !== 'false';
-    const platformErrors = [];
-    if (deleteFromPlatform && post.status === 'published') {
-      for (const result of post.platformResults || []) {
-        if (result.status !== 'published' || !result.platformPostId) continue;
-        try {
-          const account = await SocialAccount.findOne({ id: result.accountId });
-          if (!account) continue;
-          if (result.platform === 'facebook') {
-            const pageToken = getPageTokenForPost(account, result.platformPostId);
-            if (!pageToken) continue;
-            await axios.delete(`https://graph.facebook.com/v19.0/${result.platformPostId}`, { params: { access_token: pageToken } });
-          }
-          if (result.platform === 'instagram') {
-            platformErrors.push({ platform: 'instagram', error: 'Meta does not allow apps to delete Instagram posts automatically.' });
-            continue; 
-          }
-          if (result.platform === 'youtube') {
-            const { google } = require('googleapis');
-            const oauth2Client = new google.auth.OAuth2(process.env.YOUTUBE_CLIENT_ID, process.env.YOUTUBE_CLIENT_SECRET);
-            oauth2Client.setCredentials({ access_token: decrypt(account.accessToken), refresh_token: account.refreshToken ? decrypt(account.refreshToken) : undefined });
-            const youtube = google.youtube({ version: 'v3', auth: oauth2Client });
-            await youtube.videos.delete({ id: result.platformPostId });
-            continue;
-          }
-        } catch (err) { platformErrors.push({ platform: result.platform, error: err.message }); }
-      }
-    }
-    await Post.deleteOne({ id: req.params.postId, userId: req.user.id });
-    res.json({ message: 'Post deleted from your dashboard.', platformErrors: platformErrors.length > 0 ? platformErrors : undefined });
-  } catch (error) { res.status(500).json({ detail: 'Failed to delete post' }); }
-});
-
-router.put('/:postId', authMiddleware, async (req, res) => {
-  try {
-    const { content, mediaUrls, mediaFormats, accountIds, selectedPages, youtubeTitle, youtubeTags, youtubeCategory, youtubePrivacy, youtubeMadeForKids, youtubeThumbnail, scheduledAt, status } = req.body;
-    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
-    if (!post) return res.status(404).json({ detail: 'Post not found' });
-
-    const historicalMap = {};
-    if (post.platformResults && post.platformResults.length > 0) {
-      post.platformResults.forEach(r => { historicalMap[r.platform.toLowerCase()] = { platformPostId: r.platformPostId, publishedAt: r.publishedAt, permalinkUrl: r.permalinkUrl, pages: r.pages || [] }; });
-    }
-
-    post.content = content ?? post.content; post.mediaUrls = mediaUrls ?? post.mediaUrls; post.mediaFormats = mediaFormats ?? post.mediaFormats; post.accountIds = accountIds ?? post.accountIds; post.selectedPages = selectedPages ?? post.selectedPages;
-    if (scheduledAt !== undefined) post.scheduledAt = scheduledAt ? new Date(scheduledAt) : null;
-
-    const now = new Date();
-    let targetStatus = status ?? post.status;
-    if (targetStatus === 'scheduled' && post.scheduledAt && post.scheduledAt > now) { post.status = 'scheduled'; } 
-    else if (targetStatus === 'published' || (targetStatus === 'scheduled' && post.scheduledAt && post.scheduledAt <= now)) {
-      if (!post.platformResults || post.platformResults.length === 0) post.status = 'publishing'; else post.status = 'published';
-    } else { post.status = targetStatus; }
-
-    if (youtubeTitle !== undefined) post.youtubeTitle = youtubeTitle; if (youtubeTags !== undefined) post.youtubeTags = Array.isArray(youtubeTags) ? youtubeTags : []; if (youtubeCategory !== undefined) post.youtubeCategory = youtubeCategory; if (youtubePrivacy !== undefined) post.youtubePrivacy = youtubePrivacy; if (youtubeMadeForKids !== undefined) post.youtubeMadeForKids = youtubeMadeForKids; if (youtubeThumbnail !== undefined) post.youtubeThumbnail = youtubeThumbnail;
-    post.updatedAt = new Date();
-    await post.save();
-
-    if (post.status === 'publishing') {
-      try {
-        const accountsFull = await getAccountsForPublish(post.accountIds || [], post.selectedPages || {});
-        const result = await publishPostToPlatforms(post, accountsFull);
-        post.status = result.status; post.platformResults = withAttemptTimestamp(result.platformResults);
-        post.publishedAt = new Date();
-        await post.save();
-      } catch (publishError) {
-        post.status = 'failed'; await post.save();
-      }
-    }
-    else if (post.status === 'published' && post.platformResults.length > 0) {
-      try {
-        const accounts = await getAccountsForPublish(post.accountIds || [], post.selectedPages || {});
-        post.platformResults = (post.platformResults || []).map(r => { const history = historicalMap[r.platform.toLowerCase()]; if (history) { r.platformPostId = history.platformPostId; r.pages = history.pages; r.status = 'published'; } return r; });
-        const syncResult = await publishPostToPlatforms(post, accounts);
-        post.platformResults = withAttemptTimestamp(syncResult.platformResults).map(newRes => {
-          const history = historicalMap[newRes.platform.toLowerCase()];
-          return { platform: newRes.platform, accountId: newRes.accountId, platformPostId: newRes.platformPostId || history?.platformPostId || null, status: newRes.status, error: newRes.error || null, publishedAt: newRes.publishedAt || history?.publishedAt || new Date(), attemptedAt: newRes.attemptedAt, permalinkUrl: newRes.permalinkUrl || history?.permalinkUrl || null, pages: newRes.pages && newRes.pages.length > 0 ? newRes.pages : (history?.pages || []) };
-        });
-        await post.save();
-      } catch (syncError) { await post.save(); }
-    }
-    res.json(post);
-  } catch (error) { res.status(500).json({ detail: 'Failed to update post' }); }
-});
-
-router.post('/:postId/publish', authMiddleware, async (req, res) => {
-  try {
-    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
-    if (!post) return res.status(404).json({ detail: 'Post not found' });
-    const { selectedPages = {} } = req.body;
-
-    const accountsFull = await getAccountsForPublish(post.accountIds || [], selectedPages);
-    await Post.updateOne({ id: req.params.postId }, { status: 'publishing', updatedAt: new Date() });
-
-    try {
-      const result = await publishPostToPlatforms(post, accountsFull);
-      await Post.updateOne({ id: req.params.postId }, {
-        status: result.status, platformResults: withAttemptTimestamp(result.platformResults), publishedAt: new Date()
-      });
-      res.json({ message: 'Post published', status: result.status, platformResults: result.platformResults });
-    } catch (publishError) {
-      await Post.updateOne({ id: req.params.postId }, { status: 'failed' });
-      res.status(500).json({ detail: 'Failed to publish post' });
-    }
-  } catch (error) { res.status(500).json({ detail: 'Failed to publish post' }); }
-});
-
-router.post('/:postId/retry-failed', authMiddleware, async (req, res) => {
-  try {
-    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
-    if (!post) return res.status(404).json({ detail: 'Post not found' });
-
-    const failedResults = (post.platformResults || []).filter(r => r.status === 'failed');
-    if (failedResults.length === 0) return res.status(400).json({ detail: 'No failed platforms to retry' });
-
-    const failedAccountIds = [...new Set(failedResults.map(r => r.accountId))];
-    await Post.updateOne({ id: post.id }, { status: 'publishing', updatedAt: new Date() });
-
-    try {
-      const accountsFull = await getAccountsForPublish(failedAccountIds, post.selectedPages || {});
-      const retryPostShape = { ...(post.toObject ? post.toObject() : post), accountIds: failedAccountIds };
-      const result = await publishPostToPlatforms(retryPostShape, accountsFull);
-
-      const resultMap = {};
-      withAttemptTimestamp(result.platformResults).forEach(r => { resultMap[`${r.platform}:${r.accountId}`] = r; });
-
-      const mergedResults = (post.platformResults || []).map(r => {
-        const key = `${r.platform}:${r.accountId}`;
-        return resultMap[key] || r; 
-      });
-
-      const overallStatus = mergedResults.some(r => r.status === 'failed') ? 'failed' : 'published';
-
-      await Post.updateOne({ id: post.id }, {
-        status: overallStatus, platformResults: mergedResults, publishedAt: new Date()
-      });
-      res.json({ message: 'Retry complete', status: overallStatus, platformResults: mergedResults });
-    } catch (retryError) {
-      await Post.updateOne({ id: post.id }, { status: 'failed' });
-      res.status(500).json({ detail: 'Retry failed' });
-    }
-  } catch (error) { res.status(500).json({ detail: 'Failed to retry post' }); }
-});
-
-const chunkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } });
-router.post('/upload-chunk', authMiddleware, chunkUpload.single('file'), async (req, res) => {
-  try {
-    const { chunkIndex, totalChunks, uploadId, fileId, originalName, mimeType } = req.body;
-    const fileIdentifier = fileId || uploadId;
-    if (!req.file) return res.status(400).json({ success: false, detail: 'No chunk uploaded' });
-    if (!fileIdentifier || chunkIndex === undefined || totalChunks === undefined) return res.status(400).json({ success: false, detail: 'Missing required chunk fields' });
-
-    const chunksDir = path.join(__dirname, '../uploads/chunks');
-    const sessionDir = path.join(chunksDir, fileIdentifier);
-    if (!fs.existsSync(sessionDir)) fs.mkdirSync(sessionDir, { recursive: true });
-
-    const chunkPath = path.join(sessionDir, `chunk_${chunkIndex}`);
-    fs.writeFileSync(chunkPath, req.file.buffer);
-
-    const uploadedChunks = fs.readdirSync(sessionDir).filter(f => f.startsWith('chunk_'));
-    const allChunksUploaded = uploadedChunks.length === parseInt(totalChunks);
-
-    if (!allChunksUploaded) {
-      return res.status(200).json({ success: true, message: `Chunk ${chunkIndex} uploaded`, progress: Math.round((uploadedChunks.length / totalChunks) * 100) });
-    }
-
-    const sortedChunks = uploadedChunks.sort((a, b) => parseInt(a.split('_')[1]) - parseInt(b.split('_')[1])).map(f => fs.readFileSync(path.join(sessionDir, f)));
-    const fileBuffer = Buffer.concat(sortedChunks);
-
-    const isVideo = mimeType?.startsWith('video');
-    const timestamp = Date.now();
-    
-    // ✨ FIX: Strip Windows backslashes in chunk upload as well
-    const normalizedOriginalName = originalName.replace(/\\/g, '/').split('/').pop();
-    let cleanName = path.parse(normalizedOriginalName).name.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '_');
-    if (cleanName.length > 20) cleanName = cleanName.substring(0, 20);
-
-    if (isVideo) {
-      const filename = `${timestamp}-${cleanName}.mp4`;
-      const filepath = path.join(__dirname, '../uploads', filename);
-      fs.writeFileSync(filepath, fileBuffer);
-      const stats = fs.statSync(filepath);
-      fs.rmSync(sessionDir, { recursive: true });
-      return res.status(200).json({ success: true, url: `https://${req.get('host')}/uploads/${filename}`, filename: filename, mediaType: 'VIDEO', mimetype: 'video/mp4', size: stats.size });
-    } else {
-      const filename = `${timestamp}-${cleanName}.jpg`;
-      const filepath = path.join(__dirname, '../uploads', filename);
-      try {
-        await sharp(fileBuffer).rotate().resize(1080, 1080, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85, progressive: false, mozjpeg: true, density: 72 }).toFile(filepath);
-        const stats = fs.statSync(filepath);
-        fs.rmSync(sessionDir, { recursive: true });
-        return res.status(200).json({ success: true, url: `https://${req.get('host')}/uploads/${filename}`, filename: filename, mediaType: 'IMAGE', mimetype: 'image/jpeg', size: stats.size });
-      } catch (sharpError) {
-        fs.rmSync(sessionDir, { recursive: true });
-        return res.status(500).json({ success: false, detail: `Image processing failed: ${sharpError.message}` });
-      }
-    }
-  } catch (error) { res.status(500).json({ success: false, detail: error.message || 'Failed to upload chunk' }); }
-});
-
-router.delete('/upload-chunk/:fileId', authMiddleware, (req, res) => {
-  try {
-    const sessionDir = path.join(__dirname, '../uploads/chunks', req.params.fileId);
-    if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true });
-    res.status(200).json({ success: true, message: 'Upload cancelled' });
-  } catch (error) { res.status(500).json({ success: false, detail: error.message }); }
-});
-
-module.exports = router;
-</file>
-
 <file path="backend/services/aiService.js">
 // services/aiService.js
 // ─────────────────────────────────────────────────────────────────────────────
@@ -38628,6 +37718,866 @@ backend/twitter-cookies-*.json
 backend/twitter-cookies-*.json
 backend/package-lock.json
 frontend/package-lock.json
+</file>
+
+<file path="backend/routes/scheduler.js">
+const express = require('express');
+const { v4: uuidv4 } = require('uuid');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+const Post = require('../models/Post');
+const SocialAccount = require('../models/SocialAccount');
+const User = require('../models/User'); // ✨ ADDED: User Schema to fetch publisher info
+const authMiddleware = require('../middleware/auth');
+const logger = require('../utils/logger');
+const { publishPostToPlatforms } = require('../services/publishService');
+const { claimForPublish, accountsStillToPublish, mergeResults } = require('../services/publishGuard'); // 🆕 no double posts
+const { encrypt, decrypt } = require('../utils/encryption');
+const axios = require('axios');
+const cache = require('../services/cacheService'); // 🆕 Redis/memory cache for live platform reads
+// 🆕 Cached YouTube list calls (search.list alone costs 100 quota units)
+const ytList = (youtube, accountId, resource, args) =>
+  cache.wrap(`yt:${accountId}:${resource}:${cache.hash(args)}`, cache.feedTtl(), async () => ({ data: (await youtube[resource].list(args)).data }));
+const sharp = require('sharp');
+
+const router = express.Router();
+
+const uploadDir = path.join(__dirname, '../uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
+function getSafeShortFilename(originalname) {
+  // ✨ FIX: Strip Windows "C:\fakepath\" backslashes before processing the filename
+  const normalizedName = originalname.replace(/\\/g, '/').split('/').pop();
+  const ext = path.extname(normalizedName);
+  let baseName = path.basename(normalizedName, ext);
+  baseName = baseName.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '_');
+  if (baseName.length > 20) baseName = baseName.substring(0, 20);
+  const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+  return `${uniqueSuffix}-${baseName}${ext}`;
+}
+
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) { cb(null, uploadDir); },
+  filename: function (req, file, cb) { cb(null, getSafeShortFilename(file.originalname)); }
+});
+
+const upload = multer({
+  storage: storage,
+  limits: { fileSize: 500 * 1024 * 1024 },
+  fileFilter: function (req, file, cb) {
+    const allowedMimes = [
+      'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+      'video/mp4', 'video/quicktime', 'video/x-msvideo',
+      'video/x-matroska', 'video/webm', 'video/ogg'
+    ];
+    if (allowedMimes.includes(file.mimetype)) cb(null, true);
+    else cb(new Error('Invalid file type'), false);
+  }
+});
+
+router.post('/upload', authMiddleware, (req, res) => {
+  const uploadHandler = upload.single('file');
+  uploadHandler(req, res, function (err) {
+    if (err instanceof multer.MulterError) return res.status(400).json({ detail: `Upload Error: ${err.message}` });
+    else if (err) return res.status(400).json({ detail: err.message });
+    if (!req.file) return res.status(400).json({ detail: 'No file uploaded' });
+
+    try {
+      const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
+      const isVideo = req.file.mimetype.startsWith('video');
+      res.json({
+        url: fileUrl, filename: req.file.filename, mediaType: isVideo ? 'VIDEO' : 'IMAGE',
+        mimetype: req.file.mimetype, size: req.file.size
+      });
+    } catch (error) {
+      res.status(500).json({ detail: 'Failed to process file metadata' });
+    }
+  });
+});
+
+// ✨ FORMAT POST: Now accepts dynamic publisherInfo from the DB
+const formatPost = (post, accounts = [], publisherInfo = null) => ({
+  id: post.id, userId: post.userId, content: post.content, mediaUrls: post.mediaUrls || [],
+  mediaFormats: post.mediaFormats || {}, accountIds: post.accountIds || [], platforms: post.platforms || [],
+  selectedPages: post.selectedPages || {}, // <--- ADD THIS LINE HERE
+  status: post.status, scheduledAt: post.scheduledAt?.toISOString() || null, publishedAt: post.publishedAt?.toISOString() || null,
+  
+  publisherInfo: publisherInfo, // ✨ Attached publisher data from User schema
+  
+  notSaved: post.notSaved || false, 
+  platformResults: (post.platformResults || []).map(r => ({
+    platform: r.platform, accountId: r.accountId, platformPostId: r.platformPostId || null, status: r.status, error: r.error || null,
+    publishedAt: r.publishedAt ? new Date(r.publishedAt).toISOString() : null,
+    attemptedAt: r.attemptedAt ? new Date(r.attemptedAt).toISOString() : null, 
+    likes: r.likes || null, comments: r.comments || null, views: r.views || null, 
+    pageName: r.pageName || null,
+    pages: (r.pages || []).map(p => ({ pageId: p.pageId, pageName: p.pageName, postId: p.postId || null, status: p.status, error: p.error || null }))
+  })),
+  createdAt: post.createdAt?.toISOString ? post.createdAt.toISOString() : post.createdAt,
+  updatedAt: post.updatedAt?.toISOString ? post.updatedAt.toISOString() : post.updatedAt,
+  accounts, youtubeTitle: post.youtubeTitle || '', youtubeTags: Array.isArray(post.youtubeTags) ? post.youtubeTags : [],
+  youtubeCategory: post.youtubeCategory || '22', youtubePrivacy: post.youtubePrivacy || 'public',
+  youtubeMadeForKids: post.youtubeMadeForKids || false, youtubeThumbnail: post.youtubeThumbnail || null
+});
+
+const getAccountsForPublish = async (accountIds, selectedPageIds = {}) => {
+  const accounts = [];
+  
+  // Make sure we have a clean object
+  const safeSelectedPages = selectedPageIds instanceof Map 
+    ? Object.fromEntries(selectedPageIds) 
+    : (selectedPageIds?.toObject ? selectedPageIds.toObject() : selectedPageIds);
+
+  for (const accId of accountIds) {
+    const acc = await SocialAccount.findOne({ id: accId }).select('-_id -__v');
+    if (!acc) continue;
+    
+    let accObj = acc.toObject ? acc.toObject() : acc;
+    
+    if (accObj.platform === 'facebook' && accObj.pages?.length) {
+      // Force accId to string to guarantee we find the array
+      const chosenIds = safeSelectedPages[String(accId)] || [];
+      
+      accObj.pages = accObj.pages.map(p => ({ 
+        ...p, 
+        // ✨ THE FIX: Force both IDs to Strings so they match perfectly!
+        isSelected: chosenIds.some(id => String(id) === String(p.pageId))
+      }));
+    } else if (accObj.pages?.length) {
+      accObj.pages = accObj.pages.map(p => ({ ...p, isSelected: true }));
+    }
+    
+    accounts.push(accObj);
+  }
+  
+  accounts.sort((a, b) => {
+    if (a.platform === 'twitter' && b.platform !== 'twitter') return 1;  
+    if (a.platform !== 'twitter' && b.platform === 'twitter') return -1; 
+    return 0; 
+  });
+
+  return accounts;
+};
+
+const safeAccount = (acc) => ({
+  id: acc.id, accountId: acc.accountId, accountName: acc.accountName, profilePicture: acc.profilePicture, platform: acc.platform,
+  pages: (acc.pages || []).map(p => ({ pageId: p.pageId, pageName: p.pageName, category: p.category, isSelected: p.isSelected }))
+});
+
+const getPageTokenForPost = (account, platformPostId) => {
+  const pageId = platformPostId?.split('_')[0];
+  if (!pageId) return null;
+  const page = (account.pages || []).find(p => p.pageId === pageId);
+  return page?.pageAccessToken ? decrypt(page.pageAccessToken) : null;
+};
+
+const withAttemptTimestamp = (platformResults = []) => {
+  const now = new Date();
+  return platformResults.map(r => ({ ...r, attemptedAt: r.attemptedAt || now }));
+};
+
+// ✨ THE CRON GUARD: Prevents the 1-minute timer from overlapping itself!
+ let isCronRunning = false; 
+
+const processScheduledPosts = async () => {
+  // If the server is still busy uploading a heavy video, skip this minute entirely.
+
+  if (isCronRunning) return; 
+  
+  isCronRunning = true; // Lock the gate
+  
+  try {
+    const now = new Date();
+    
+    while (true) {
+      // 🔒 ATOMIC LOCK: Instantly change to 'published' so no other system can touch it
+      const postDoc = await Post.findOneAndUpdate(
+        { status: 'scheduled', scheduledAt: { $lte: now } },
+        { $set: { status: 'published', updatedAt: new Date() } },
+        { new: true } 
+      );
+
+      // If no more scheduled posts are found, break the loop
+      if (!postDoc) break; 
+
+      try {
+        // Strip Mongoose wrappers so it behaves perfectly for the publisher
+        const post = postDoc.toObject();
+
+        let safeSelectedPages = {};
+        if (post.selectedPages && post.selectedPages instanceof Map) {
+          safeSelectedPages = Object.fromEntries(post.selectedPages);
+        } else if (post.selectedPages) {
+          safeSelectedPages = JSON.parse(JSON.stringify(post.selectedPages));
+        }
+
+        // Pass the perfectly cleaned universal object down to the accounts function
+        const accountsFull = await getAccountsForPublish(post.accountIds || [], safeSelectedPages);
+        const result = await publishPostToPlatforms(post, accountsFull);
+        
+        // Update the database with the final platform metadata (links, timestamps)
+        await Post.updateOne({ id: post.id }, { 
+          status:          result.status, // Remains 'published', or updates to 'failed' if all platforms crashed
+          platformResults: withAttemptTimestamp(result.platformResults),
+          publishedAt:     new Date()
+        });
+        
+      } catch (uploadError) {
+        logger.error(`Scheduled upload failed for post ${postDoc.id}:`, uploadError);
+        // Rollback to 'failed' if a catastrophic crash happens during upload
+        await Post.updateOne({ id: postDoc.id }, { 
+          status: 'failed', 
+          error:  uploadError.message || 'Scheduled publish failed'
+        });
+      }
+    }
+  } catch (error) {
+    logger.error('Error processing scheduled posts', error);
+  } finally {
+    // ✨ UNLOCK THE GATE: The uploads are 100% finished, the next minute can run normally
+    isCronRunning = false;
+  }
+};
+
+// Run scheduled posts processor every minute
+ setInterval(processScheduledPosts, 5 * 60000);
+
+const STALE_PUBLISHING_MINUTES = 10;
+const recoverStuckPosts = async () => {
+  try {
+    const staleCutoff = new Date(Date.now() - STALE_PUBLISHING_MINUTES * 60000);
+    const stuckPosts = await Post.find({ status: 'publishing', updatedAt: { $lte: staleCutoff } });
+    for (const post of stuckPosts) {
+      await Post.updateOne({ id: post.id }, { status: 'failed' });
+    }
+  } catch (error) {
+    logger.error('Error recovering stuck posts', error);
+  }
+};
+setInterval(recoverStuckPosts, 5 * 60000);
+
+router.get('/', authMiddleware, async (req, res) => {
+  try {
+    const query = { userId: req.user.id };
+    const conditions = [];
+
+    if (req.query.status && req.query.status !== 'all') query.status = req.query.status;
+    if (req.query.platform && req.query.platform !== 'all') query.platforms = req.query.platform;
+    if (req.query.channel && req.query.channel !== 'all') {
+      conditions.push({ $or: [{ accountIds: req.query.channel }, { 'platformResults.pageId': req.query.channel }, { 'platformResults.accountId': req.query.channel }] });
+    }
+    if (req.query.search && req.query.search.trim() !== '') {
+      const searchRegex = new RegExp(req.query.search, 'i');
+      conditions.push({ $or: [{ content: searchRegex }, { youtubeTitle: searchRegex }, { 'platformResults.pageName': searchRegex }] });
+    }
+    if (conditions.length > 0) query.$and = conditions;
+
+    const page  = parseInt(req.query.page, 10) || 1;
+    const limit = parseInt(req.query.limit, 10) || 10;
+    const skip  = (page - 1) * limit;
+
+    const allAccounts = await SocialAccount.find({ userId: req.user.id, isActive: true });
+    
+    // ✨ FIX: Lookup the user from the database to attach their info to the posts
+    const currentUser = await User.findOne({ id: req.user.id }).select('name email');
+    const publisherInfo = {
+      name: currentUser ? currentUser.name : req.user.name,
+      email: currentUser ? currentUser.email : req.user.email
+    };
+
+    let livePlatformPosts = [];
+
+    if (page === 1 && !req.query.search) {
+      let fbAccounts = allAccounts.filter(a => a.platform === 'facebook');
+      let igAccounts = allAccounts.filter(a => a.platform === 'instagram');
+      let ytAccounts = allAccounts.filter(a => a.platform === 'youtube');
+      let twAccounts = allAccounts.filter(a => a.platform === 'twitter'); 
+
+      const reqPlatform = req.query.platform;
+      const reqChannel = req.query.channel;
+
+      if (reqPlatform && reqPlatform !== 'all') {
+        if (reqPlatform !== 'facebook') fbAccounts = [];
+        if (reqPlatform !== 'instagram') igAccounts = [];
+        if (reqPlatform !== 'youtube') ytAccounts = [];
+        if (reqPlatform !== 'twitter') twAccounts = []; 
+      }
+      if (reqChannel && reqChannel !== 'all') {
+        fbAccounts = fbAccounts.filter(a => a.id === reqChannel || a.accountId === reqChannel || a.pages?.some(p => p.pageId === reqChannel));
+        igAccounts = igAccounts.filter(a => a.id === reqChannel || a.accountId === reqChannel || a.pages?.some(p => p.pageId === reqChannel));
+        ytAccounts = ytAccounts.filter(a => a.id === reqChannel || a.accountId === reqChannel);
+        twAccounts = twAccounts.filter(a => a.id === reqChannel || a.accountId === reqChannel); 
+      }
+
+      const fbPostMetaMap = {};
+      for (const account of fbAccounts) {
+        for (const page of account.pages || []) {
+          if (!page.pageAccessToken) continue;
+          try {
+            const pageToken = decrypt(page.pageAccessToken);
+            const fbRes = await cache.cachedGet(`https://graph.facebook.com/v19.0/${page.pageId}/feed`, { params: { fields: 'id,message,story,created_time,full_picture,permalink_url', limit: 5, access_token: pageToken } });
+            for (const fbPost of fbRes.data?.data || []) { fbPostMetaMap[fbPost.id] = { accountId: account.id, accountName: account.accountName, pageId: page.pageId, pageName: page.pageName, content: fbPost.message || fbPost.story || '', mediaUrls: fbPost.full_picture ? [fbPost.full_picture] : [], createdTime: fbPost.created_time, permalinkUrl: fbPost.permalink_url || null }; }
+          } catch (err) {}
+        }
+      }
+
+      const igPostMetaMap = {};
+      for (const account of igAccounts) {
+        const page = (account.pages || [])[0] || { pageId: null, pageName: '' }; // 🆕 Instagram Login accounts have no Page
+        const igToken = page.pageAccessToken ? decrypt(page.pageAccessToken) : (account.accessToken ? decrypt(account.accessToken) : null);
+        if (!igToken) continue;
+        const igApi = igToken.startsWith('IG') ? `https://graph.instagram.com/${process.env.META_GRAPH_VERSION || 'v25.0'}` : 'https://graph.facebook.com/v19.0';
+        try {
+          const pageToken = igToken;
+          const igRes = await cache.cachedGet(`${igApi}/${account.accountId}/media`, { params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp', limit: 5, access_token: pageToken } });
+          for (const igPost of igRes.data?.data || []) { igPostMetaMap[igPost.id] = { accountId: account.id, accountName: account.accountName, igUsername: account.igUsername || '', pageId: page.pageId, pageName: page.pageName, content: igPost.caption || '', mediaType: igPost.media_type || 'IMAGE', mediaUrls: igPost.media_url ? [igPost.media_url] : [], thumbnailUrl: igPost.thumbnail_url || null, createdTime: igPost.timestamp, permalinkUrl: igPost.permalink || null }; }
+        } catch (err) {}
+      }
+
+      const ytPostMetaMap = {};
+      if (ytAccounts.length > 0) {
+        const { google } = require('googleapis');
+        for (const account of ytAccounts) {
+          try {
+            const oauth2Client = new google.auth.OAuth2(process.env.YOUTUBE_CLIENT_ID, process.env.YOUTUBE_CLIENT_SECRET);
+            oauth2Client.setCredentials({ access_token: decrypt(account.accessToken), refresh_token: account.refreshToken ? decrypt(account.refreshToken) : undefined });
+            const youtube = google.youtube({ version: 'v3', auth: oauth2Client });
+            const searchRes = await ytList(youtube, account.id, 'search', { part: 'snippet', forMine: true, type: 'video', order: 'date' });
+            const videoIds = searchRes.data.items.map(item => item.id.videoId).filter(Boolean);
+            if (videoIds.length > 0) {
+              const videoRes = await ytList(youtube, account.id, 'videos', { part: 'snippet', id: videoIds.join(',') });
+              for (const ytPost of videoRes.data.items || []) { ytPostMetaMap[ytPost.id] = { accountId: account.id, accountName: account.name || account.accountName, youtubeTitle: ytPost.snippet.title, content: ytPost.snippet.description || '', mediaUrls: ytPost.snippet.thumbnails?.high?.url ? [ytPost.snippet.thumbnails.high.url] : [], mediaType: 'VIDEO', createdTime: ytPost.snippet.publishedAt, permalinkUrl: `https://www.youtube.com/watch?v=${ytPost.id}` }; }
+            }
+          } catch (err) {}
+        }
+      }
+
+      const twPostMetaMap = {};
+      for (const account of twAccounts) {
+        try {
+          const accessToken = decrypt(account.accessToken);
+          const twRes = await cache.cachedGet(`https://api.x.com/2/users/${account.accountId}/tweets`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            params: { max_results: 5, 'tweet.fields': 'created_at,public_metrics,attachments', expansions: 'attachments.media_keys', 'media.fields': 'url,preview_image_url,type' },
+            timeout: 15000
+          });
+          const mediaMap = {};
+          (twRes.data?.includes?.media || []).forEach(m => { mediaMap[m.media_key] = m; });
+          for (const tweet of twRes.data?.data || []) {
+            const mediaUrls = (tweet.attachments?.media_keys || []).map(k => mediaMap[k]?.url || mediaMap[k]?.preview_image_url).filter(Boolean);
+            twPostMetaMap[tweet.id] = { accountId: account.id, accountName: account.accountName, content: tweet.text || '', mediaUrls, createdTime: tweet.created_at, permalinkUrl: `https://x.com/i/status/${tweet.id}`, likes: tweet.public_metrics?.like_count ?? 0, comments: tweet.public_metrics?.reply_count ?? 0, views: tweet.public_metrics?.impression_count ?? 0 };
+          }
+        } catch (err) {}
+      }
+
+      const distinctPlatformPostIds = await Post.distinct('platformResults.platformPostId', { userId: req.user.id });
+      const dbPlatformPostIds = new Set(distinctPlatformPostIds);
+
+      const statusFilterAllowsLive = !req.query.status || req.query.status === 'all' || req.query.status === 'published';
+
+      if (statusFilterAllowsLive) {
+        for (const [fbPostId, meta] of Object.entries(fbPostMetaMap)) {
+          if (dbPlatformPostIds.has(fbPostId) || !meta.content.trim()) continue;
+          const postTimeIso = new Date(meta.createdTime).toISOString();
+          livePlatformPosts.push({
+            id: `live-facebook-${fbPostId}`, userId: req.user.id, content: meta.content, mediaUrls: meta.mediaUrls, mediaFormats: {},
+            accountIds: [meta.accountId], platforms: ['facebook'], status: 'published', scheduledAt: null, publishedAt: postTimeIso,
+            notSaved: true, publisherInfo,
+            platformResults: [{
+              platform: 'facebook', accountId: meta.accountId, platformPostId: fbPostId, status: 'published', error: null,
+              publishedAt: postTimeIso, attemptedAt: postTimeIso, pageName: meta.pageName, permalinkUrl: meta.permalinkUrl,
+              likes: null, comments: null, views: null, pages: [{ pageId: meta.pageId, pageName: meta.pageName, postId: fbPostId, status: 'published', error: null }]
+            }],
+            createdAt: postTimeIso, updatedAt: postTimeIso, accounts: [{ id: meta.accountId, accountName: meta.accountName, platform: 'facebook', pages: [{ pageId: meta.pageId, pageName: meta.pageName }] }]
+          });
+        }
+        for (const [igPostId, meta] of Object.entries(igPostMetaMap)) {
+          if (dbPlatformPostIds.has(igPostId) || (!meta.content.trim() && !meta.mediaUrls.length)) continue;
+          const postTimeIso = new Date(meta.createdTime).toISOString();
+          livePlatformPosts.push({
+            id: `live-instagram-${igPostId}`, userId: req.user.id, content: meta.content, mediaUrls: meta.mediaUrls, mediaFormats: {},
+            accountIds: [meta.accountId], platforms: ['instagram'], status: 'published', scheduledAt: null, publishedAt: postTimeIso,
+            notSaved: true, publisherInfo,
+            platformResults: [{
+              platform: 'instagram', accountId: meta.accountId, platformPostId: igPostId, status: 'published', error: null,
+              publishedAt: postTimeIso, attemptedAt: postTimeIso, pageName: meta.pageName, permalinkUrl: meta.permalinkUrl,
+              likes: null, comments: null, views: null, pages: [{ pageId: meta.pageId, pageName: meta.pageName, postId: igPostId, status: 'published', error: null }]
+            }],
+            createdAt: postTimeIso, updatedAt: postTimeIso, accounts: [{ id: meta.accountId, accountName: meta.accountName, platform: 'instagram', pages: [{ pageId: meta.pageId, pageName: meta.pageName }] }]
+          });
+        }
+        for (const [ytPostId, meta] of Object.entries(ytPostMetaMap)) {
+          if (dbPlatformPostIds.has(ytPostId)) continue;
+          const postTimeIso = new Date(meta.createdTime).toISOString();
+          livePlatformPosts.push({
+            id: `live-youtube-${ytPostId}`, userId: req.user.id, content: meta.content, mediaUrls: meta.mediaUrls, mediaFormats: {},
+            accountIds: [meta.accountId], platforms: ['youtube'], status: 'published', scheduledAt: null, publishedAt: postTimeIso,
+            notSaved: true, publisherInfo,
+            platformResults: [{
+              platform: 'youtube', accountId: meta.accountId, platformPostId: ytPostId, status: 'published', error: null,
+              publishedAt: postTimeIso, attemptedAt: postTimeIso, pageName: meta.accountName, permalinkUrl: meta.permalinkUrl,
+              likes: null, comments: null, views: null, pages: []
+            }],
+            createdAt: postTimeIso, updatedAt: postTimeIso, accounts: [{ id: meta.accountId, accountName: meta.accountName, platform: 'youtube', pages: [] }],
+            youtubeTitle: meta.youtubeTitle || ''
+          });
+        }
+        for (const [twPostId, meta] of Object.entries(twPostMetaMap)) {
+          if (dbPlatformPostIds.has(twPostId) || (!meta.content.trim() && !meta.mediaUrls.length)) continue;
+          const postTimeIso = new Date(meta.createdTime).toISOString();
+          livePlatformPosts.push({
+            id: `live-twitter-${twPostId}`, userId: req.user.id, content: meta.content, mediaUrls: meta.mediaUrls, mediaFormats: {},
+            accountIds: [meta.accountId], platforms: ['twitter'], status: 'published', scheduledAt: null, publishedAt: postTimeIso,
+            notSaved: true, publisherInfo,
+            platformResults: [{
+              platform: 'twitter', accountId: meta.accountId, platformPostId: twPostId, status: 'published', error: null,
+              publishedAt: postTimeIso, attemptedAt: postTimeIso, pageName: meta.accountName, permalinkUrl: meta.permalinkUrl,
+              likes: meta.likes, comments: meta.comments, views: meta.views, pages: []
+            }],
+            createdAt: postTimeIso, updatedAt: postTimeIso, accounts: [{ id: meta.accountId, accountName: meta.accountName, platform: 'twitter', pages: [] }]
+          });
+        }
+      }
+
+      livePlatformPosts.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
+    }
+
+    const totalPosts = await Post.countDocuments(query);
+    const paginatedPosts = await Post.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit).select('-_id -__v');
+
+    const liveStatsMap = {};
+    const statPromises = [];
+    const ytBatchIds = [];
+    let ytClientAccount = null;
+
+    for (const post of paginatedPosts) {
+      for (const r of post.platformResults || []) {
+        if (!r.platformPostId || r.status !== 'published') continue;
+        const account = allAccounts.find(a => a.id === r.accountId);
+        if (!account) continue;
+
+        if (r.platform === 'facebook') {
+          const pageToken = getPageTokenForPost(account, r.platformPostId);
+          if (pageToken) statPromises.push(cache.cachedGet(`https://graph.facebook.com/v19.0/${r.platformPostId}?fields=likes.summary(true),comments.summary(true)&access_token=${pageToken}`).then(res => { liveStatsMap[r.platformPostId] = { likes: res.data.likes?.summary?.total_count || 0, comments: res.data.comments?.summary?.total_count || 0 }; }).catch(() => {}));
+        } else if (r.platform === 'instagram') {
+          const pageToken = getPageTokenForPost(account, r.platformPostId) || (account.pages?.[0]?.pageAccessToken ? decrypt(account.pages[0].pageAccessToken) : null);
+          if (pageToken) statPromises.push(cache.cachedGet(`https://graph.facebook.com/v19.0/${r.platformPostId}?fields=like_count,comments_count&access_token=${pageToken}`).then(res => { liveStatsMap[r.platformPostId] = { likes: res.data.like_count || 0, comments: res.data.comments_count || 0 }; }).catch(() => {}));
+        } else if (r.platform === 'youtube') {
+          ytBatchIds.push(r.platformPostId);
+          ytClientAccount = ytClientAccount || account;
+        } else if (r.platform === 'twitter') {
+          try {
+            const accessToken = decrypt(account.accessToken);
+            statPromises.push(cache.cachedGet(`https://api.x.com/2/tweets/${r.platformPostId}`, { headers: { Authorization: `Bearer ${accessToken}` }, params: { 'tweet.fields': 'public_metrics' }, timeout: 15000 }).then(res => { const m = res.data?.data?.public_metrics; if (m) liveStatsMap[r.platformPostId] = { likes: m.like_count || 0, comments: m.reply_count || 0, views: m.impression_count || 0 }; }).catch(() => {}));
+          } catch (err) {}
+        }
+      }
+    }
+
+    if (ytBatchIds.length > 0 && ytClientAccount) {
+      try {
+        const { google } = require('googleapis');
+        const oauth2Client = new google.auth.OAuth2(process.env.YOUTUBE_CLIENT_ID, process.env.YOUTUBE_CLIENT_SECRET);
+        oauth2Client.setCredentials({ access_token: decrypt(ytClientAccount.accessToken), refresh_token: ytClientAccount.refreshToken ? decrypt(ytClientAccount.refreshToken) : undefined });
+        const youtube = google.youtube({ version: 'v3', auth: oauth2Client });
+        statPromises.push(ytList(youtube, ytClientAccount.id, 'videos', { part: 'statistics', id: ytBatchIds.join(',') }).then(res => { for (const item of res.data.items || []) { liveStatsMap[item.id] = { likes: Number(item.statistics?.likeCount) || 0, comments: Number(item.statistics?.commentCount) || 0, views: Number(item.statistics?.viewCount) || 0 }; } }).catch(() => {}));
+      } catch (err) {}
+    }
+
+    await Promise.all(statPromises);
+
+    const postsResult = [];
+    for (const post of paginatedPosts) {
+      let dbModified = false;
+      const accounts = [];
+      for (const accId of post.accountIds || []) {
+        const acc = allAccounts.find(a => a.id === accId);
+        if (acc) accounts.push(safeAccount(acc));
+      }
+
+      const enrichedResults = (post.platformResults || []).map(r => {
+        const liveStats = liveStatsMap[r.platformPostId];
+        if (liveStats) { r.likes = liveStats.likes; r.comments = liveStats.comments; if (liveStats.views !== undefined) r.views = liveStats.views; dbModified = true; }
+        const account = allAccounts.find(a => a.id === r.accountId);
+        const pageName = r.pages?.[0]?.pageName || r.pageName || account?.accountName || null;
+        return { platform: r.platform, accountId: r.accountId, platformPostId: r.platformPostId || null, status: r.status, error: r.error || null, publishedAt: r.publishedAt ? new Date(r.publishedAt).toISOString() : null, attemptedAt: r.attemptedAt ? new Date(r.attemptedAt).toISOString() : null, pageName: pageName, permalinkUrl: r.permalinkUrl || (r.platform === 'twitter' ? `https://x.com/i/status/${r.platformPostId}` : null), likes: r.likes ?? null, comments: r.comments ?? null, views: r.views ?? null, pages: (r.pages || []).map(p => ({ pageId: p.pageId, pageName: p.pageName, postId: p.postId || null, status: p.status, error: p.error || null })) };
+      });
+
+      if (dbModified) Post.updateOne({ id: post.id }, { platformResults: post.platformResults }).catch(()=>{});
+      
+      // ✨ FIX: Map the publisher info straight into the formatted result
+      postsResult.push({ ...formatPost(post, accounts, publisherInfo), platformResults: enrichedResults });
+    }
+
+    const finalPosts = (page === 1 && !req.query.search) ? [...postsResult, ...livePlatformPosts] : postsResult;
+    res.json({ posts: finalPosts, pagination: { total: totalPosts, page, limit, totalPages: Math.ceil(totalPosts / limit) } });
+  } catch (error) { res.status(500).json({ detail: 'Failed to get posts' }); }
+});
+
+// ════════════════════════════════════════════════════════════
+// 🆕 GET /api/scheduler/calendar — posts grouped by day for the Scheduler calendar
+//   ?from=ISO&to=ISO      visible range (the calendar sends the whole 6-week grid)
+//   ?month=12&year=2026   fallback when from/to are not sent
+//   ?tz=Asia/Calcutta     day boundaries in the viewer's timezone (default: Asia/Calcutta)
+// Response: { "2026-12-05": [post, …], … }  — each post is a light summary.
+// Must stay ABOVE '/:postId', otherwise "calendar" is treated as a post id.
+// ════════════════════════════════════════════════════════════
+router.get('/calendar', authMiddleware, async (req, res) => {
+  try {
+    let tz = String(req.query.tz || 'Asia/Calcutta');
+    try { new Intl.DateTimeFormat('en-CA', { timeZone: tz }); } catch { tz = 'Asia/Calcutta'; }
+
+    let from = req.query.from ? new Date(req.query.from) : null;
+    let to   = req.query.to   ? new Date(req.query.to)   : null;
+    if (!from || isNaN(from) || !to || isNaN(to)) {
+      const month = Math.min(Math.max(parseInt(req.query.month, 10) || (new Date().getMonth() + 1), 1), 12);
+      const year  = parseInt(req.query.year, 10) || new Date().getFullYear();
+      // pad a week each side so overflow days of the grid are filled too
+      from = new Date(Date.UTC(year, month - 1, 1) - 7 * 864e5);
+      to   = new Date(Date.UTC(year, month, 1) + 7 * 864e5);
+    }
+    if (to - from > 100 * 864e5) to = new Date(from.getTime() + 100 * 864e5); // keep queries small
+
+    // A post belongs to the day it publishes (scheduled), published, or was created (draft)
+    const posts = await Post.find({
+      userId: req.user.id,
+      $or: [
+        { scheduledAt: { $gte: from, $lt: to } },
+        { publishedAt: { $gte: from, $lt: to } },
+        { status: { $in: ['draft', 'failed'] }, scheduledAt: null, createdAt: { $gte: from, $lt: to } },
+      ],
+    })
+      .select('id content youtubeTitle status platforms mediaUrls youtubeThumbnail scheduledAt publishedAt createdAt platformResults.platform platformResults.status platformResults.permalinkUrl platformResults.platformPostId')
+      .sort({ scheduledAt: 1, publishedAt: 1, createdAt: 1 })
+      .limit(1500)
+      .lean();
+
+    const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+    const byDay = {};
+    for (const p of posts) {
+      const when = p.status === 'published' || p.status === 'failed'
+        ? (p.publishedAt || p.scheduledAt || p.createdAt)
+        : (p.scheduledAt || p.createdAt);
+      if (!when || when < from || when >= to) continue;
+      const key = dayKey(new Date(when));
+      (byDay[key] = byDay[key] || []).push({
+        id:           p.id,
+        content:      (p.content || '').slice(0, 280),
+        youtubeTitle: p.youtubeTitle || null,
+        status:       p.status,
+        platforms:    p.platforms || [],
+        thumbnail:    p.youtubeThumbnail || (p.mediaUrls || []).find((u) => !/\.(mp4|mov|webm|avi|mkv)(\?|$)/i.test(u)) || null,
+        hasVideo:     (p.mediaUrls || []).some((u) => /\.(mp4|mov|webm|avi|mkv)(\?|$)/i.test(u)),
+        mediaCount:   (p.mediaUrls || []).length,
+        at:           when,
+        scheduledAt:  p.scheduledAt || null,
+        publishedAt:  p.publishedAt || null,
+        results:      (p.platformResults || []).map((r) => ({ platform: r.platform, status: r.status, permalinkUrl: r.permalinkUrl || null, platformPostId: r.platformPostId || null })),
+      });
+    }
+    res.json(byDay);
+  } catch (error) {
+    logger.error('Failed to load calendar', error);
+    res.status(500).json({ detail: 'Failed to load calendar' });
+  }
+});
+
+router.get('/:postId', authMiddleware, async (req, res) => {
+  try {
+    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id }).select('-_id -__v');
+    if (!post) return res.status(404).json({ detail: 'Post not found' });
+    const accounts = [];
+    for (const accId of post.accountIds || []) {
+      const acc = await SocialAccount.findOne({ id: accId }).select('-accessToken -refreshToken -_id -__v');
+      if (acc) accounts.push(safeAccount(acc));
+    }
+    const currentUser = await User.findOne({ id: req.user.id });
+    const publisherInfo = { name: currentUser?.name || req.user.name, email: currentUser?.email || req.user.email };
+    const baseFormattedPost = formatPost(post, accounts, publisherInfo);
+    const isYoutubePost = post.platforms?.includes('youtube');
+    const dynamicThumbnail = post.youtubeThumbnail || (isYoutubePost ? post.mediaUrls?.[0] : null);
+    res.json({ ...baseFormattedPost, youtubeTitle: post.youtubeTitle || '', youtubeTags: Array.isArray(post.youtubeTags) ? post.youtubeTags : [], youtubeCategory: post.youtubeCategory || '22', youtubePrivacy: post.youtubePrivacy || 'public', youtubeMadeForKids: post.youtubeMadeForKids || false, youtubeThumbnail: dynamicThumbnail });
+  } catch (error) { res.status(500).json({ detail: 'Failed to get post' }); }
+});
+
+router.post('/', authMiddleware, async (req, res) => {
+  try {
+    const { content, accountIds, mediaUrls = [], mediaFormats = {}, status = 'draft', scheduledAt, selectedPages = {}, youtubeTitle, youtubeTags = [], youtubeCategory = '22', youtubePrivacy = 'public', youtubeMadeForKids = false, youtubeThumbnail } = req.body;
+    
+    if (!content && !youtubeTitle) return res.status(400).json({ detail: 'Content or Title is required' });
+    if (!accountIds || accountIds.length === 0) return res.status(400).json({ detail: 'At least one account must be selected' });
+
+    const tenSecondsAgo = new Date(Date.now() - 10000);
+    const duplicatePost = await Post.findOne({ userId: req.user.id, content: content?.trim(), createdAt: { $gte: tenSecondsAgo } });
+
+    if (duplicatePost) return res.status(409).json({ detail: 'Duplicate post detected. Please wait a moment before posting again.' });
+
+    const platforms = [];
+    for (const accId of accountIds) {
+      const acc = await SocialAccount.findOne({ id: accId }).select('platform');
+      if (acc) platforms.push(acc.platform);
+    }
+
+    const hasYoutube = platforms.includes('youtube');
+    if (hasYoutube && (!youtubeTitle || !youtubeTitle.trim())) return res.status(400).json({ detail: 'YouTube video title is required' });
+    if (hasYoutube && !['public', 'unlisted', 'private'].includes(youtubePrivacy)) return res.status(400).json({ detail: 'Invalid YouTube privacy value' });
+
+    const postId = uuidv4();
+    const now = new Date();
+    const scheduledDate = scheduledAt ? new Date(scheduledAt) : null;
+    let postStatus = status;
+    if (scheduledDate && scheduledDate > now) postStatus = 'scheduled';
+    else if (status === 'published' || (scheduledDate && scheduledDate <= now)) postStatus = 'publishing';
+
+    const post = new Post({
+      id: postId, userId: req.user.id, content, mediaUrls, mediaFormats, accountIds, platforms, selectedPages, status: postStatus,
+      scheduledAt: scheduledDate, platformResults: [], createdAt: now, updatedAt: now,
+      youtubeTitle: youtubeTitle || null, youtubeTags: Array.isArray(youtubeTags) ? youtubeTags : [], youtubeCategory: youtubeCategory || '22',
+      youtubePrivacy: youtubePrivacy || 'public', youtubeMadeForKids: Boolean(youtubeMadeForKids), youtubeThumbnail: youtubeThumbnail || null
+    });
+    await post.save();
+
+    if (postStatus === 'publishing') {
+      try {
+        const accountsFull = await getAccountsForPublish(accountIds, selectedPages);
+        console.log("accountsFull",accountsFull)
+        const result = await publishPostToPlatforms(post, accountsFull);
+        post.status = result.status;
+        post.platformResults = withAttemptTimestamp(result.platformResults);
+        post.publishedAt = new Date();
+        await Post.updateOne({ id: postId }, { status: result.status, platformResults: post.platformResults, publishedAt: post.publishedAt });
+      } catch (publishError) {
+        post.status = 'failed';
+        await Post.updateOne({ id: postId }, { status: 'failed' });
+      }
+    }
+    
+    const currentUser = await User.findOne({ id: req.user.id });
+    const publisherInfo = { name: currentUser?.name || req.user.name, email: currentUser?.email || req.user.email };
+    res.status(201).json(formatPost(post, [], publisherInfo));
+  } catch (error) { res.status(500).json({ detail: 'Failed to create post' }); }
+});
+
+router.delete('/:postId', authMiddleware, async (req, res) => {
+  try {
+    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
+    if (!post) return res.status(404).json({ detail: 'Post not found' });
+    const deleteFromPlatform = req.query.deleteFromPlatform !== 'false';
+    const platformErrors = [];
+    if (deleteFromPlatform && post.status === 'published') {
+      for (const result of post.platformResults || []) {
+        if (result.status !== 'published' || !result.platformPostId) continue;
+        try {
+          const account = await SocialAccount.findOne({ id: result.accountId });
+          if (!account) continue;
+          if (result.platform === 'facebook') {
+            const pageToken = getPageTokenForPost(account, result.platformPostId);
+            if (!pageToken) continue;
+            await axios.delete(`https://graph.facebook.com/v19.0/${result.platformPostId}`, { params: { access_token: pageToken } });
+          }
+          if (result.platform === 'instagram') {
+            platformErrors.push({ platform: 'instagram', error: 'Meta does not allow apps to delete Instagram posts automatically.' });
+            continue; 
+          }
+          if (result.platform === 'youtube') {
+            const { google } = require('googleapis');
+            const oauth2Client = new google.auth.OAuth2(process.env.YOUTUBE_CLIENT_ID, process.env.YOUTUBE_CLIENT_SECRET);
+            oauth2Client.setCredentials({ access_token: decrypt(account.accessToken), refresh_token: account.refreshToken ? decrypt(account.refreshToken) : undefined });
+            const youtube = google.youtube({ version: 'v3', auth: oauth2Client });
+            await youtube.videos.delete({ id: result.platformPostId });
+            continue;
+          }
+        } catch (err) { platformErrors.push({ platform: result.platform, error: err.message }); }
+      }
+    }
+    await Post.deleteOne({ id: req.params.postId, userId: req.user.id });
+    res.json({ message: 'Post deleted from your dashboard.', platformErrors: platformErrors.length > 0 ? platformErrors : undefined });
+  } catch (error) { res.status(500).json({ detail: 'Failed to delete post' }); }
+});
+
+router.put('/:postId', authMiddleware, async (req, res) => {
+  try {
+    const { content, mediaUrls, mediaFormats, accountIds, selectedPages, youtubeTitle, youtubeTags, youtubeCategory, youtubePrivacy, youtubeMadeForKids, youtubeThumbnail, scheduledAt, status } = req.body;
+    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
+    if (!post) return res.status(404).json({ detail: 'Post not found' });
+
+    const historicalMap = {};
+    if (post.platformResults && post.platformResults.length > 0) {
+      post.platformResults.forEach(r => { historicalMap[r.platform.toLowerCase()] = { platformPostId: r.platformPostId, publishedAt: r.publishedAt, permalinkUrl: r.permalinkUrl, pages: r.pages || [] }; });
+    }
+
+    post.content = content ?? post.content; post.mediaUrls = mediaUrls ?? post.mediaUrls; post.mediaFormats = mediaFormats ?? post.mediaFormats; post.accountIds = accountIds ?? post.accountIds; post.selectedPages = selectedPages ?? post.selectedPages;
+    if (scheduledAt !== undefined) post.scheduledAt = scheduledAt ? new Date(scheduledAt) : null;
+
+    const now = new Date();
+    let targetStatus = status ?? post.status;
+    if (targetStatus === 'scheduled' && post.scheduledAt && post.scheduledAt > now) { post.status = 'scheduled'; } 
+    else if (targetStatus === 'published' || (targetStatus === 'scheduled' && post.scheduledAt && post.scheduledAt <= now)) {
+      if (!post.platformResults || post.platformResults.length === 0) post.status = 'publishing'; else post.status = 'published';
+    } else { post.status = targetStatus; }
+
+    if (youtubeTitle !== undefined) post.youtubeTitle = youtubeTitle; if (youtubeTags !== undefined) post.youtubeTags = Array.isArray(youtubeTags) ? youtubeTags : []; if (youtubeCategory !== undefined) post.youtubeCategory = youtubeCategory; if (youtubePrivacy !== undefined) post.youtubePrivacy = youtubePrivacy; if (youtubeMadeForKids !== undefined) post.youtubeMadeForKids = youtubeMadeForKids; if (youtubeThumbnail !== undefined) post.youtubeThumbnail = youtubeThumbnail;
+    post.updatedAt = new Date();
+    await post.save();
+
+    if (post.status === 'publishing') {
+      try {
+        const accountsFull = await getAccountsForPublish(post.accountIds || [], post.selectedPages || {});
+        const result = await publishPostToPlatforms(post, accountsFull);
+        post.status = result.status; post.platformResults = withAttemptTimestamp(result.platformResults);
+        post.publishedAt = new Date();
+        await post.save();
+      } catch (publishError) {
+        post.status = 'failed'; await post.save();
+      }
+    }
+    else if (post.status === 'published' && post.platformResults.length > 0) {
+      try {
+        const accounts = await getAccountsForPublish(post.accountIds || [], post.selectedPages || {});
+        post.platformResults = (post.platformResults || []).map(r => { const history = historicalMap[r.platform.toLowerCase()]; if (history) { r.platformPostId = history.platformPostId; r.pages = history.pages; r.status = 'published'; } return r; });
+        const toPublish = accountsStillToPublish(post, accounts); // 🆕 don't re-post where it's already live
+        const syncResult = toPublish.length ? await publishPostToPlatforms(post, toPublish) : { platformResults: [] };
+        const rebuilt = withAttemptTimestamp(syncResult.platformResults).map(newRes => {
+          const history = historicalMap[newRes.platform.toLowerCase()];
+          return { platform: newRes.platform, accountId: newRes.accountId, platformPostId: newRes.platformPostId || history?.platformPostId || null, status: newRes.status, error: newRes.error || null, publishedAt: newRes.publishedAt || history?.publishedAt || new Date(), attemptedAt: newRes.attemptedAt, permalinkUrl: newRes.permalinkUrl || history?.permalinkUrl || null, pages: newRes.pages && newRes.pages.length > 0 ? newRes.pages : (history?.pages || []) };
+        });
+        post.platformResults = mergeResults(post.platformResults || [], rebuilt);
+        await post.save();
+      } catch (syncError) { await post.save(); }
+    }
+    res.json(post);
+  } catch (error) { res.status(500).json({ detail: 'Failed to update post' }); }
+});
+
+router.post('/:postId/publish', authMiddleware, async (req, res) => {
+  try {
+    const claim = await claimForPublish(req.params.postId, req.user.id); // 🆕 atomic lock
+    if (claim.notFound) return res.status(404).json({ detail: 'Post not found' });
+    if (claim.conflict) return res.status(409).json({ detail: claim.conflict === 'published' ? 'This post is already published.' : 'This post is already being published.' });
+    const post = claim.post;
+    const { selectedPages = {} } = req.body;
+    const hasPages = selectedPages && Object.keys(selectedPages).length > 0;
+
+    const accountsFull = await getAccountsForPublish(post.accountIds || [], hasPages ? selectedPages : (post.selectedPages || {}));
+
+    try {
+      const result = await publishPostToPlatforms(post, accountsFull);
+      await Post.updateOne({ id: req.params.postId }, {
+        status: result.status, platformResults: withAttemptTimestamp(result.platformResults), publishedAt: new Date()
+      });
+      res.json({ message: 'Post published', status: result.status, platformResults: result.platformResults });
+    } catch (publishError) {
+      await Post.updateOne({ id: req.params.postId }, { status: 'failed' });
+      res.status(500).json({ detail: 'Failed to publish post' });
+    }
+  } catch (error) { res.status(500).json({ detail: 'Failed to publish post' }); }
+});
+
+router.post('/:postId/retry-failed', authMiddleware, async (req, res) => {
+  try {
+    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
+    if (!post) return res.status(404).json({ detail: 'Post not found' });
+
+    const failedResults = (post.platformResults || []).filter(r => r.status === 'failed');
+    if (failedResults.length === 0) return res.status(400).json({ detail: 'No failed platforms to retry' });
+
+    const failedAccountIds = [...new Set(failedResults.map(r => r.accountId))];
+    await Post.updateOne({ id: post.id }, { status: 'publishing', updatedAt: new Date() });
+
+    try {
+      const accountsFull = await getAccountsForPublish(failedAccountIds, post.selectedPages || {});
+      const retryPostShape = { ...(post.toObject ? post.toObject() : post), accountIds: failedAccountIds };
+      const result = await publishPostToPlatforms(retryPostShape, accountsFull);
+
+      const resultMap = {};
+      withAttemptTimestamp(result.platformResults).forEach(r => { resultMap[`${r.platform}:${r.accountId}`] = r; });
+
+      const mergedResults = (post.platformResults || []).map(r => {
+        const key = `${r.platform}:${r.accountId}`;
+        return resultMap[key] || r; 
+      });
+
+      const overallStatus = mergedResults.some(r => r.status === 'failed') ? 'failed' : 'published';
+
+      await Post.updateOne({ id: post.id }, {
+        status: overallStatus, platformResults: mergedResults, publishedAt: new Date()
+      });
+      res.json({ message: 'Retry complete', status: overallStatus, platformResults: mergedResults });
+    } catch (retryError) {
+      await Post.updateOne({ id: post.id }, { status: 'failed' });
+      res.status(500).json({ detail: 'Retry failed' });
+    }
+  } catch (error) { res.status(500).json({ detail: 'Failed to retry post' }); }
+});
+
+const chunkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } });
+router.post('/upload-chunk', authMiddleware, chunkUpload.single('file'), async (req, res) => {
+  try {
+    const { chunkIndex, totalChunks, uploadId, fileId, originalName, mimeType } = req.body;
+    const fileIdentifier = fileId || uploadId;
+    if (!req.file) return res.status(400).json({ success: false, detail: 'No chunk uploaded' });
+    if (!fileIdentifier || chunkIndex === undefined || totalChunks === undefined) return res.status(400).json({ success: false, detail: 'Missing required chunk fields' });
+
+    const chunksDir = path.join(__dirname, '../uploads/chunks');
+    const sessionDir = path.join(chunksDir, fileIdentifier);
+    if (!fs.existsSync(sessionDir)) fs.mkdirSync(sessionDir, { recursive: true });
+
+    const chunkPath = path.join(sessionDir, `chunk_${chunkIndex}`);
+    fs.writeFileSync(chunkPath, req.file.buffer);
+
+    const uploadedChunks = fs.readdirSync(sessionDir).filter(f => f.startsWith('chunk_'));
+    const allChunksUploaded = uploadedChunks.length === parseInt(totalChunks);
+
+    if (!allChunksUploaded) {
+      return res.status(200).json({ success: true, message: `Chunk ${chunkIndex} uploaded`, progress: Math.round((uploadedChunks.length / totalChunks) * 100) });
+    }
+
+    const sortedChunks = uploadedChunks.sort((a, b) => parseInt(a.split('_')[1]) - parseInt(b.split('_')[1])).map(f => fs.readFileSync(path.join(sessionDir, f)));
+    const fileBuffer = Buffer.concat(sortedChunks);
+
+    const isVideo = mimeType?.startsWith('video');
+    const timestamp = Date.now();
+    
+    // ✨ FIX: Strip Windows backslashes in chunk upload as well
+    const normalizedOriginalName = originalName.replace(/\\/g, '/').split('/').pop();
+    let cleanName = path.parse(normalizedOriginalName).name.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '_');
+    if (cleanName.length > 20) cleanName = cleanName.substring(0, 20);
+
+    if (isVideo) {
+      const filename = `${timestamp}-${cleanName}.mp4`;
+      const filepath = path.join(__dirname, '../uploads', filename);
+      fs.writeFileSync(filepath, fileBuffer);
+      const stats = fs.statSync(filepath);
+      fs.rmSync(sessionDir, { recursive: true });
+      return res.status(200).json({ success: true, url: `https://${req.get('host')}/uploads/${filename}`, filename: filename, mediaType: 'VIDEO', mimetype: 'video/mp4', size: stats.size });
+    } else {
+      const filename = `${timestamp}-${cleanName}.jpg`;
+      const filepath = path.join(__dirname, '../uploads', filename);
+      try {
+        await sharp(fileBuffer).rotate().resize(1080, 1080, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85, progressive: false, mozjpeg: true, density: 72 }).toFile(filepath);
+        const stats = fs.statSync(filepath);
+        fs.rmSync(sessionDir, { recursive: true });
+        return res.status(200).json({ success: true, url: `https://${req.get('host')}/uploads/${filename}`, filename: filename, mediaType: 'IMAGE', mimetype: 'image/jpeg', size: stats.size });
+      } catch (sharpError) {
+        fs.rmSync(sessionDir, { recursive: true });
+        return res.status(500).json({ success: false, detail: `Image processing failed: ${sharpError.message}` });
+      }
+    }
+  } catch (error) { res.status(500).json({ success: false, detail: error.message || 'Failed to upload chunk' }); }
+});
+
+router.delete('/upload-chunk/:fileId', authMiddleware, (req, res) => {
+  try {
+    const sessionDir = path.join(__dirname, '../uploads/chunks', req.params.fileId);
+    if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true });
+    res.status(200).json({ success: true, message: 'Upload cancelled' });
+  } catch (error) { res.status(500).json({ success: false, detail: error.message }); }
+});
+
+module.exports = router;
 </file>
 
 <file path="frontend/src/pages/Admin.jsx">
@@ -39971,6 +39921,7 @@ const adminRoutes = require('./routes/admin');     // 🆕 Admin page
 const metaAccessRoutes = require('./routes/metaAccess'); // 🆕 Facebook/Instagram beta access (Meta testers)
 const paymentRoutes = require('./routes/payments'); // 🆕 Razorpay (website)
 const snapchatRoutes = require('./routes/snapchat'); // 🆕 Snapchat connect (isolated module)
+const instagramDirectRoutes = require('./routes/instagramDirect'); // 🆕 Instagram without Facebook
 require('./services/snapchatPublisher');              // 🆕 registers the Snapchat publisher
 const aiUsage = require('./services/aiUsageService'); // 🆕 exact cost of every AI call
 const razorpay = require('./services/razorpayService');
@@ -40004,6 +39955,7 @@ app.use(express.json());
 app.use('/api', aiUsage.middleware); // 🆕 every AI call knows its user, feature and draft (Admin → AI costs)
 app.use('/api/auth', authRoutes);
 app.use('/api/accounts/oauth/snapchat', snapchatRoutes); // 🆕 Snapchat — must stay BEFORE /api/accounts
+app.use('/api/accounts/oauth/instagram-direct', instagramDirectRoutes); // 🆕 Instagram login — BEFORE /api/accounts
 app.use('/api/accounts', accountRoutes);
 app.use('/api/posts', postRoutes);
 app.use('/api/scheduler', schedulerRoutes);
@@ -40256,6 +40208,9 @@ mongoose.connect(`${MONGO_URL}/${DB_NAME}`)
 
       // 🆕 Real Inbox + Analytics background refresh (see services/inboxService.js, insightsService.js)
       startPlatformSyncJobs();
+
+      // 🆕 Instagram Login (no Facebook) tokens last 60 days → renew them daily before they expire
+      require('./services/instagramLoginService').startTokenRefresh();
 
       // 🆕 Two-step verification: check the email (SMTP) login once at startup
       logger.info('🔐', `Two-step verification (email codes): ${String(process.env.TWO_FACTOR_ENABLED ?? 'true').toLowerCase() === 'false' ? 'OFF (TWO_FACTOR_ENABLED=false)' : 'ON'}`);
@@ -40616,7 +40571,12 @@ router.get('/platforms', authMiddleware, async (req, res) => {
   try {
     const userAccounts = await SocialAccount.find({ userId: req.user.id });
 
-    const result = PLATFORMS.map(platform => {
+    // 🆕 Show only the platforms that are actually integrated.
+    //    Change the list in backend/.env (no code change): ENABLED_PLATFORMS=facebook,instagram,youtube,twitter,snapchat
+    const enabled = String(process.env.ENABLED_PLATFORMS || 'facebook,instagram,youtube,twitter,snapchat')
+      .split(',').map((p) => p.trim().toLowerCase()).filter(Boolean);
+
+    const result = PLATFORMS.filter(platform => enabled.includes(platform.platform)).map(platform => {
       const matchingAccounts = userAccounts
         .filter(acc => acc.platform === platform.platform)
         .map(formatAccount);
@@ -41269,6 +41229,18 @@ export const PlatformCard = ({
                 <><ExternalLink className="w-4 h-4" />Connect</>
               )}
             </Button>
+            {/* 🆕 Instagram without Facebook: log in with the Instagram account itself (no Facebook Page needed) */}
+            {platform === 'instagram' && (
+              <button
+                type="button"
+                data-testid="connect-instagram-direct"
+                disabled={connecting}
+                onClick={() => connectDynamicPopup('instagram-direct')}
+                className="mt-2 w-full rounded-lg border border-pink-200 bg-pink-50/60 px-3 py-2 text-xs font-semibold text-pink-700 hover:bg-pink-50 disabled:opacity-60"
+              >
+                No Facebook Page? Log in with Instagram
+              </button>
+            )}
           </div>
         ) : (
           <div className="mt-auto pt-4">
@@ -41439,6 +41411,12 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
   
   // ✨ FIX: Strict locking state to completely prevent double-click publishing
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // 🆕 Duplicate-post protection: a ref blocks a second click before React re-renders,
+  //    and one id per form lets the server ignore the same submit sent twice.
+  const submitLockRef = React.useRef(false);
+  const clientRequestIdRef = React.useRef(
+    (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 
   // 🆕 Server media retention (when uploaded files are deleted from the server)
   const [mediaRetention, setMediaRetention] = useState(() => retentionFromPost(initial));
@@ -41759,32 +41737,38 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
     e.preventDefault();
 
     // ✨ FIX: Strict locking to prevent double-click API spam
-    if (isSubmitting || loading) return;
+    if (submitLockRef.current || isSubmitting || loading) return;
+    submitLockRef.current = true;
     setIsSubmitting(true);
 
     if (!content.trim() && !postTitle.trim()) {
       toast.error('Please write some content or a title');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
     if (selectedAccounts.length === 0) {
       toast.error('Please select at least one destination account');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
     if (isYoutubeSelected && !postTitle.trim()) {
       toast.error('A Post Title is required to publish to YouTube');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
     if (isSnapchatSelected && mediaUrls.length !== 1) {
       toast.error('Snapchat needs exactly one image or one video');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
     if (scheduledAt && new Date(scheduledAt) < new Date()) {
       toast.error('Scheduled time must be in the future');
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
 
@@ -41795,6 +41779,7 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
     if (retentionError) {
       toast.error(retentionError);
       setIsSubmitting(false);
+      submitLockRef.current = false;
       return;
     }
 
@@ -41810,6 +41795,7 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
     }
 
     const formData = {
+      clientRequestId:     clientRequestIdRef.current, // 🆕 same id if this submit is sent again
       content:             finalContent,
       accountIds:          selectedAccounts,
       selectedPages,
@@ -41839,6 +41825,7 @@ export const PostForm = ({ initialData = null, initialPost = null, onSubmit, loa
       await onSubmit(formData);
     } finally {
       setIsSubmitting(false);
+      submitLockRef.current = false;
     }
   };
 
@@ -42695,7 +42682,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
     if (postType === 'CAROUSEL') {
       const itemIds = [];
       for (const url of urls) {
-        const itemRes  = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media`, {
+        const itemRes  = await fetch(`${igHost(pageToken)}/${igAccountId}/media`, {
           method:  'POST',
           headers: { 'Content-Type': 'application/json' },
           body:    JSON.stringify({ image_url: url, is_carousel_item: true, access_token: pageToken }),
@@ -42705,7 +42692,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
         itemIds.push(itemData.id);
       }
 
-      const carouselRes  = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media`, {
+      const carouselRes  = await fetch(`${igHost(pageToken)}/${igAccountId}/media`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ media_type: 'CAROUSEL', children: itemIds.join(','), caption: content, access_token: pageToken }),
@@ -42717,7 +42704,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
 
     if (postType === 'REELS') {
       const safeUrl      = encodeURI(urls[0]);
-      const containerRes = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media`, {
+      const containerRes = await fetch(`${igHost(pageToken)}/${igAccountId}/media`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ media_type: 'REELS', video_url: safeUrl, caption: content, access_token: pageToken }),
@@ -42731,7 +42718,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
     }
 
     if (postType === 'IMAGE') {
-      const containerRes = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media`, {
+      const containerRes = await fetch(`${igHost(pageToken)}/${igAccountId}/media`, {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify({ image_url: urls[0], caption: content, access_token: pageToken }),
@@ -42936,6 +42923,11 @@ const withRetry = async (fn, maxRetries = 3, delayMs = 2000) => {
   }
 };
 
+// 🆕 Instagram Login tokens ("IG...") must use graph.instagram.com; Page tokens keep graph.facebook.com
+const igHost = (token) => (String(token || '').startsWith('IG')
+  ? `https://graph.instagram.com/${process.env.META_GRAPH_VERSION || 'v25.0'}`
+  : 'https://graph.facebook.com/v19.0');
+
 // ═══════════════════════════════════════════════════════════════
 // INSTAGRAM HELPERS
 // ═══════════════════════════════════════════════════════════════
@@ -42954,7 +42946,7 @@ const publishIGContainer = async (igAccountId, creationId, pageToken) => {
   const maxAttempts = 3;
 
   while (attempt <= maxAttempts) {
-    const publishRes  = await fetch(`https://graph.facebook.com/v19.0/${igAccountId}/media_publish`, {
+    const publishRes  = await fetch(`${igHost(pageToken)}/${igAccountId}/media_publish`, {
       method:  'POST',
       headers: { 'Content-Type': 'application/json' },
       body:    JSON.stringify({ creation_id: creationId, access_token: pageToken }),
@@ -42989,7 +42981,7 @@ async function waitForMediaProcessing(containerId, accessToken, maxAttempts = 30
     await delay(10000);
 
     const response = await fetch(
-      `https://graph.facebook.com/v19.0/${containerId}?fields=status_code&access_token=${accessToken}`
+      `${igHost(accessToken)}/${containerId}?fields=status_code&access_token=${accessToken}`
     );
     const data = await response.json();
 
@@ -43061,11 +43053,13 @@ const publishToAccount = async (account, post) => {
   // ── Instagram Routine ──────────────────────────────────────
   if (platform === 'instagram') {
     const page = (account.pages || [])[0];
-    if (!page?.pageAccessToken) throw new Error('Instagram: page access token not found');
+    // 🆕 Connected via Facebook → Page token. Connected with Instagram Login (no Page) → the Instagram token.
+    const igToken = page?.pageAccessToken ? decrypt(page.pageAccessToken) : accessToken;
+    if (!igToken) throw new Error('Instagram: access token not found. Please reconnect Instagram.');
 
     const result = await publisher({
       accessToken,
-      pageToken: decrypt(page.pageAccessToken),
+      pageToken: igToken,
       igAccountId: account.accountId,
       content,
       mediaUrls,
@@ -43075,7 +43069,7 @@ const publishToAccount = async (account, post) => {
     return {
       postId: result.postId,
       status: 'published',
-      pages:  [{ pageId: page.pageId, pageName: page.pageName, postId: result.postId, status: 'published' }]
+      pages:  page ? [{ pageId: page.pageId, pageName: page.pageName, postId: result.postId, status: 'published' }] : []
     };
   }
 
@@ -43183,7 +43177,7 @@ const setYouTubeThumbnailWhenReady = async (youtubeApi, videoId, thumbUrl) => {
 //    Never throws — a missing link must not turn a successful publish into a failure.
 const graphPermalink = async (id, token, field) => {
   try {
-    const res = await axios.get(`https://graph.facebook.com/v19.0/${id}`, { params: { fields: field, access_token: token }, timeout: 8000 });
+    const res = await axios.get(`${igHost(token)}/${id}`, { params: { fields: field, access_token: token }, timeout: 8000 });
     return res.data?.[field] || null;
   } catch { return null; }
 };
@@ -43194,6 +43188,9 @@ const resolvePermalinks = async (account, result) => {
     if (platform === 'youtube' && id) return { url: `https://www.youtube.com/watch?v=${id}`, pages: result.pages || [] };
     if ((platform === 'twitter' || platform === 'x') && id) return { url: `https://x.com/i/web/status/${id}`, pages: result.pages || [] };
     if (platform === 'snapchat' && result.permalinkUrl) return { url: result.permalinkUrl, pages: [] }; // 🆕 Snapchat profile link
+    if (platform === 'instagram' && id && !(account.pages || []).length) { // 🆕 Instagram Login account (no Page)
+      return { url: await graphPermalink(id, decrypt(account.accessToken), 'permalink'), pages: [] };
+    }
     if (platform === 'facebook' || platform === 'instagram') {
       const field = platform === 'facebook' ? 'permalink_url' : 'permalink';
       const pages = await Promise.all((result.pages || []).map(async (pg) => {
@@ -43260,6 +43257,7 @@ const SocialAccount = require('../models/SocialAccount');
 const authMiddleware = require('../middleware/auth');
 const logger = require('../utils/logger');
 const { publishPostToPlatforms } = require('../services/publishService');
+const { findRecentDuplicate, claimForPublish, accountsStillToPublish, mergeResults } = require('../services/publishGuard'); // 🆕 no double posts
 const { encrypt, decrypt } = require('../utils/encryption');
 const axios = require('axios');
 const cache = require('../services/cacheService'); // 🆕 Redis/memory cache for live platform reads
@@ -43608,11 +43606,13 @@ router.get('/', authMiddleware, async (req, res) => {
 
       // -- Instagram Sync --
       for (const account of igAccounts) {
-        const page = (account.pages || [])[0];
-        if (!page?.pageAccessToken) continue;
+        const page = (account.pages || [])[0] || { pageId: null, pageName: '' }; // 🆕 Instagram Login accounts have no Page
+        const igToken = page.pageAccessToken ? decrypt(page.pageAccessToken) : (account.accessToken ? decrypt(account.accessToken) : null);
+        if (!igToken) continue;
+        const igApi = igToken.startsWith('IG') ? `https://graph.instagram.com/${process.env.META_GRAPH_VERSION || 'v25.0'}` : 'https://graph.facebook.com/v19.0';
         try {
-          const igRes = await cache.cachedGet(`https://graph.facebook.com/v19.0/${account.accountId}/media`, {
-            params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count', limit: 10, access_token: decrypt(page.pageAccessToken) }
+          const igRes = await cache.cachedGet(`${igApi}/${account.accountId}/media`, {
+            params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count', limit: 10, access_token: igToken }
           });
           for (const igPost of igRes.data?.data || []) {
             igPostMetaMap[igPost.id] = { accountId: account.id, pageId: page.pageId, pageName: page.pageName, content: igPost.caption || '', mediaType: igPost.media_type || 'IMAGE', mediaUrls: igPost.media_url ? [igPost.media_url] : [], thumbnailUrl: igPost.thumbnail_url, createdTime: igPost.timestamp, permalinkUrl: igPost.permalink, likes: igPost.like_count || 0, comments: igPost.comments_count || 0 };
@@ -43779,6 +43779,7 @@ router.post('/', authMiddleware, async (req, res) => {
       youtubeMadeForKids = false,
       youtubeThumbnail, // 🆕 Extracted custom thumbnail URL from frontend body
       snapchatOptions,  // 🆕 Snapchat: { type: STORY | SAVED_STORY | SPOTLIGHT }
+      clientRequestId,  // 🆕 one id per form submit → a repeated request never publishes twice
     } = req.body;
 
     // ── Validation ───────────────────────────────────────────
@@ -43787,6 +43788,16 @@ router.post('/', authMiddleware, async (req, res) => {
     }
     if (!accountIds || accountIds.length === 0) {
       return res.status(400).json({ detail: 'At least one account must be selected' });
+    }
+
+    // 🆕 Same submit sent again (double click, or a retry after a slow video upload timed out)?
+    //    Return the post we already have instead of creating and publishing a second one.
+    const duplicate = await findRecentDuplicate({
+      userId: req.user.id, clientRequestId, content, accountIds, mediaUrls, status,
+    });
+    if (duplicate) {
+      logger.info('🛑', `Duplicate create blocked for user ${req.user.id} (post ${duplicate.id}, status ${duplicate.status})`);
+      return res.status(200).json({ ...formatPost(duplicate, []), duplicate: true });
     }
 
     // ── Server media retention (optional) ────────────────────
@@ -43848,6 +43859,7 @@ router.post('/', authMiddleware, async (req, res) => {
       youtubeMadeForKids:  Boolean(youtubeMadeForKids),
       youtubeThumbnail:    youtubeThumbnail   || null, // 🆕 Persisted safely into your Post Schema
       snapchatOptions:     snapchatOptions    || null, // 🆕 Snapchat post type
+      clientRequestId:     clientRequestId    || null, // 🆕 duplicate protection
       ...mediaRetention,                               // 🆕 Server media retention settings
     });
 
@@ -44097,10 +44109,15 @@ router.put('/:postId', authMiddleware, async (req, res) => {
         return r;
       });
 
-      const syncResult = await publishPostToPlatforms(post, accounts);
-      
+      // 🆕 Only publish where the post isn't live yet. Facebook/Instagram/X/Snapchat have no edit here,
+      //    so re-running them made a NEW post on every save. YouTube is updated in place.
+      const toPublish = accountsStillToPublish(post, accounts);
+      const syncResult = toPublish.length
+        ? await publishPostToPlatforms(post, toPublish)
+        : { platformResults: [] };
+
       // 🆕 4. Safely reconstruct the database schema response
-      post.platformResults = syncResult.platformResults.map(newRes => {
+      const rebuilt = syncResult.platformResults.map(newRes => {
         const history = historicalMap[newRes.platform.toLowerCase()];
         return {
           platform:       newRes.platform,
@@ -44113,6 +44130,7 @@ router.put('/:postId', authMiddleware, async (req, res) => {
           pages:          newRes.pages && newRes.pages.length > 0 ? newRes.pages : (history?.pages || [])
         };
       });
+      post.platformResults = mergeResults(post.platformResults || [], rebuilt); // keep the untouched live results
 
       await post.save();
     }
@@ -44128,12 +44146,21 @@ router.put('/:postId', authMiddleware, async (req, res) => {
 // ════════════════════════════════════════════════════════════
 router.post('/:postId/publish', authMiddleware, async (req, res) => {
   try {
-    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
-    if (!post) return res.status(404).json({ detail: 'Post not found' });
+    // 🆕 Atomic lock: only one request (click, or the scheduler) can move a post to "publishing"
+    const claim = await claimForPublish(req.params.postId, req.user.id);
+    if (claim.notFound) return res.status(404).json({ detail: 'Post not found' });
+    if (claim.conflict) {
+      return res.status(409).json({
+        detail: claim.conflict === 'published'
+          ? 'This post is already published. Use "Retry failed" for platforms that failed.'
+          : 'This post is already being published. Please wait a moment.',
+      });
+    }
+    const post = claim.post;
     const { selectedPages = {} } = req.body;
+    const hasPages = selectedPages && Object.keys(selectedPages).length > 0;
 
-    const accountsFull = await getAccountsForPublish(post.accountIds || [], selectedPages);
-    await Post.updateOne({ id: req.params.postId }, { status: 'publishing', updatedAt: new Date() });
+    const accountsFull = await getAccountsForPublish(post.accountIds || [], hasPages ? selectedPages : (post.selectedPages || {}));
 
     try {
       // ✨ THE FIX: Block the API until the platforms finish

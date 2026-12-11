@@ -15,7 +15,7 @@ const formatUser = (user) => ({
   id: user.id,
   name: user.name,
   email: user.email,
-  avatar: user.avatar || '',
+  avatar: user.avatar || '',s
   role: user.role || 'admin',
   createdAt: user.createdAt.toISOString()
 });
@@ -102,8 +102,14 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ detail: 'Invalid email or password' });
     }
 
-    // Codes off, or a device the user chose to remember → sign in now
-    if (!otp.isEnabled() || await otp.isTrustedDevice(user, deviceToken)) {
+    // 🆕 Accounts that never get a code (e.g. Meta / Google app reviewers, who can't read our emails).
+    //    backend/.env:  OTP_SKIP_EMAILS=reviewer@socialjug.com   (comma-separated; remove after review)
+    const skipCode = String(process.env.OTP_SKIP_EMAILS || '').split(',')
+      .map((e) => e.trim().toLowerCase()).filter(Boolean)
+      .includes(String(user.email || '').toLowerCase());
+
+    // Codes off, a reviewer account, or a device the user chose to remember → sign in now
+    if (!otp.isEnabled() || skipCode || await otp.isTrustedDevice(user, deviceToken)) {
       await User.updateOne({ id: user.id }, { $set: { lastLoginAt: new Date() } });
       logger.success(`User logged in: ${email}${otp.isEnabled() ? ' (remembered device)' : ''}`);
       return res.json({ token: issueSession(user), user: formatUser(user) });
