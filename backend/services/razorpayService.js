@@ -105,7 +105,7 @@ const createOrder = async (user, packId) => {
     amount,
     currency: 'INR',
     packName: pack.name,
-    description: `${pack.name} — SocialHub AI credits`,
+    description: `${pack.name} — SocialJug AI credits`,
   };
 };
 

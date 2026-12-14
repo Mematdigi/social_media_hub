@@ -7,6 +7,12 @@
 import React, { lazy } from 'react';
 
 const loaders = {
+  // Public website
+  '/': () => import(/* webpackChunkName: "site-home" */ '../marketing/Home'),
+  '/about': () => import(/* webpackChunkName: "site-about" */ '../marketing/About'),
+  '/features': () => import(/* webpackChunkName: "site-features" */ '../marketing/Features'),
+  '/pricing': () => import(/* webpackChunkName: "site-pricing" */ '../marketing/Pricing'),
+  '/book-demo': () => import(/* webpackChunkName: "site-book-demo" */ '../marketing/BookDemo'),
   '/login': () => import(/* webpackChunkName: "page-login" */ '../pages/Login'),
   '/register': () => import(/* webpackChunkName: "page-register" */ '../pages/Register'),
   '/privacy-policy': () => import(/* webpackChunkName: "page-legal-privacy" */ '../pages/PrivacyPolicy'),
@@ -68,6 +74,11 @@ const page = (key) => {
   return Page;
 };
 
+export const Home = page('/');
+export const About = page('/about');
+export const Features = page('/features');
+export const Pricing = page('/pricing');
+export const BookDemo = page('/book-demo');
 export const Login = page('/login');
 export const Register = page('/register');
 export const PrivacyPolicy = page('/privacy-policy');
@@ -86,4 +97,9 @@ export const Admin = page('/admin');
 
 // Start downloading the page for the current URL immediately — in parallel with
 // the sign-in check — instead of waiting for it (removes a network waterfall).
-if (typeof window !== 'undefined') preloadRoute(window.location.pathname === '/' ? '/dashboard' : window.location.pathname);
+if (typeof window !== 'undefined') {
+  const { pathname } = window.location;
+  let signedIn = false;
+  try { signedIn = Boolean(window.localStorage.getItem('socialhub_token')); } catch { /* storage blocked */ }
+  preloadRoute(pathname === '/' && signedIn ? '/dashboard' : pathname);
+}

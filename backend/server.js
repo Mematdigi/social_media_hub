@@ -66,6 +66,7 @@ app.use('/api/credits', creditRoutes); // 🆕 AI credits & plans
 app.use('/api/admin', adminRoutes);     // 🆕 Admin page
 app.use('/api/meta-access', metaAccessRoutes); // 🆕 Facebook/Instagram beta access requests
 app.use('/api/payments', paymentRoutes); // 🆕 Razorpay (website)
+app.use('/api/public', require('./routes/public')); // Website: plans + Book a Demo (no sign-in)
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -296,7 +297,7 @@ mongoose.connect(`${MONGO_URL}/${DB_NAME}`)
     logger.info('🚀', 'Connected to MongoDB');
     
     app.listen(PORT, '0.0.0.0', () => {
-      logger.info('🚀', `SocialHub API started on port ${PORT}`);
+      logger.info('🚀', `SocialJug API started on port ${PORT}`);
       logger.info('⏰', 'Scheduler started with 3 cron jobs:');
       logger.info('  ', '- Auto-publish: every minute');
       logger.info('  ', '- Inbox sync: every 15 minutes');

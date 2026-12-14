@@ -220,7 +220,7 @@
 
 // Recharts: let the SVG shrink with its container
 .recharts-responsive-container { min-width: 0; }
-.recharts-wrapper, .recharts-surface { max-width: 100%; }
+.recharts-surface { max-width: 100%; } // not .recharts-wrapper: Recharts 3 puts it in a 0-width box, which collapsed the charts
 .recharts-legend-wrapper { max-width: 100%; }
 
 // Radix popovers / dropdowns never exceed the viewport

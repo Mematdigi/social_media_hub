@@ -63,11 +63,8 @@ export default function Register() {
     <div className="min-h-screen min-h-[100dvh] flex sh-app-bg">
       {/* Left side - Image */}
       <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden m-3 mr-0 rounded-[1.75rem] shadow-pop">
-        <img
-          src="https://images.unsplash.com/photo-1722528490197-fcad1006e762?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjAzMjd8MHwxfHNlYXJjaHwxfHwzZCUyMGFic3RyYWN0JTIwc2hhcGVzJTIwY29sb3JmdWwlMjBwbGF5ZnVsfGVufDB8fHx8MTc3Mjg4MjM3M3ww&ixlib=rb-4.1.0&q=85"
-          alt="Abstract background"
-          className="absolute inset-0 w-full h-full object-cover"
-        />
+        <div className="absolute inset-0 sh-grad-logo" />
+        <img src="/marketing/dashboard-800.webp" alt="" className="absolute left-10 top-28 w-[115%] max-w-none rounded-2xl shadow-pop" />
         <div className="absolute inset-0 bg-gradient-to-br from-indigo-700/35 via-purple-600/10 to-pink-500/25" />
         <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-[#1e1240]/85 via-[#2a1657]/40 to-transparent" />
         <div className="relative z-10 flex flex-col justify-between w-full p-10 xl:p-14">
@@ -75,7 +72,7 @@ export default function Register() {
             <div className="sh-logo-mark !w-8 !h-8 !rounded-[0.625rem]">
               <Sparkles />
             </div>
-            <span className="font-heading font-semibold text-white tracking-tight">SocialHub</span>
+            <span className="font-heading font-semibold text-white tracking-tight">SocialJug</span>
           </div>
           <motion.div
             initial={{ opacity: 0, y: 20 }}
@@ -86,7 +83,7 @@ export default function Register() {
               Start your social media journey
             </h2>
             <p className="max-w-md text-lg text-white/85 leading-relaxed">
-              Join thousands of creators and businesses managing their presence with SocialHub.
+              Create with AI, schedule, reply to comments and track results.
             </p>
           </motion.div>
         </div>
@@ -102,12 +99,12 @@ export default function Register() {
           className="relative w-full max-w-[420px]"
         >
           {/* Logo */}
-          <div className="flex items-center gap-3 mb-8">
+          <Link to="/" className="flex items-center gap-3 mb-8" aria-label="Back to the home page">
             <div className="sh-logo-mark sh-logo-mark--lg">
               <Sparkles />
             </div>
-            <span className="font-heading font-bold text-2xl tracking-tight text-slate-900">SocialHub</span>
-          </div>
+            <span className="font-heading font-bold text-2xl tracking-tight text-slate-900">SocialJug</span>
+          </Link>
  
           <div className="sh-card p-6 sm:p-8 shadow-pop">
           {challenge ? (

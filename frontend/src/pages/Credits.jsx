@@ -180,7 +180,7 @@ const DummyCheckout = ({ order, onResult, onClose }) => {
       <div className="w-full sm:max-w-sm max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white shadow-pop pb-[env(safe-area-inset-bottom)]">
         <div className="sh-grad-logo px-5 py-4 text-white">
           <div className="flex items-center justify-between">
-            <p className="font-heading text-lg font-bold">SocialHub</p>
+            <p className="font-heading text-lg font-bold">SocialJug</p>
             <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[11px] font-bold text-amber-900">TEST MODE</span>
           </div>
           <p className="mt-1 text-sm text-white/90">{order.description}</p>
@@ -224,7 +224,7 @@ const EnterpriseCard = ({ info, pending, onCallback, userName }) => {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
-  const waText = encodeURIComponent(`Hi, I'm ${userName || 'a SocialHub user'} and I'd like to know about the ${info.name} plan.`);
+  const waText = encodeURIComponent(`Hi, I'm ${userName || 'a SocialJug user'} and I'd like to know about the ${info.name} plan.`);
   return (
     <section className="mt-8 sm:mt-10 overflow-hidden rounded-[1.125rem] border border-slate-800 bg-slate-900 text-white shadow-pop">
       <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[1.2fr_1fr] lg:p-8">
@@ -344,7 +344,7 @@ const Credits = () => {
           order_id: order.orderId,
           amount: order.amount,
           currency: order.currency,
-          name: 'SocialHub',
+          name: 'SocialJug',
           description: order.description,
           prefill: { name: user?.name || '', email: user?.email || '' },
           theme: { color: '#6366F1' },

@@ -6,7 +6,7 @@
 //   SMTP_SECURE=true                  (optional — defaults to true for port 465, false otherwise)
 //   SMTP_USER=no-reply@mematdigi.com
 //   SMTP_PASS=app-password            (Gmail/Google Workspace: create an "App password", not your login password)
-//   MAIL_FROM="SocialHub <no-reply@mematdigi.com>"
+//   MAIL_FROM="SocialJug <no-reply@mematdigi.com>"
 //
 // Without SMTP settings (local development only) the email is printed to the server log instead.
 
@@ -36,7 +36,7 @@ const getTransporter = () => {
   return transporter;
 };
 
-const fromAddress = () => process.env.MAIL_FROM || `SocialHub <${process.env.SMTP_USER}>`;
+const fromAddress = () => process.env.MAIL_FROM || `SocialJug <${process.env.SMTP_USER}>`;
 
 /**
  * Send an email. Throws when SMTP fails (or is missing in production).
@@ -78,10 +78,10 @@ const verifyConnection = async () => {
 const escapeHtml = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const otpEmail = ({ name, code, purpose, minutes, ip, userAgent }) => {
-  const action = purpose === 'register' ? 'finish creating your SocialHub account' : 'sign in to SocialHub';
+  const action = purpose === 'register' ? 'finish creating your SocialJug account' : 'sign in to SocialJug';
   const subject = purpose === 'register'
-    ? `${code} is your SocialHub verification code`
-    : `${code} is your SocialHub login code`;
+    ? `${code} is your SocialJug verification code`
+    : `${code} is your SocialJug login code`;
   const hello = name ? `Hi ${name},` : 'Hi,';
   const device = [userAgent && `Device: ${userAgent}`, ip && `IP address: ${ip}`].filter(Boolean).join('\n');
 
@@ -91,11 +91,11 @@ Use this code to ${action}:
 
     ${code}
 
-The code expires in ${minutes} minutes. Don't share it with anyone — SocialHub will never ask you for it.
+The code expires in ${minutes} minutes. Don't share it with anyone — SocialJug will never ask you for it.
 ${purpose === 'login' && device ? `\nThis sign-in was requested from:\n${device}\n` : ''}
 If you didn't request this, you can ignore this email.${purpose === 'login' ? ' Someone may know your password — please change it.' : ''}
 
-— SocialHub`;
+— SocialJug`;
 
   const digits = String(code).split('').map((d) => `<td style="width:44px;height:54px;background:#F3F2FF;border:1px solid #DDD6FE;border-radius:12px;text-align:center;font:700 26px/54px -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1E1B4B;">${d}</td><td style="width:8px"></td>`).join('');
 
@@ -107,18 +107,18 @@ If you didn't request this, you can ignore this email.${purpose === 'login' ? ' 
     <tr><td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:480px;background:#FFFFFF;border-radius:20px;border:1px solid #ECEAF5;overflow:hidden;">
         <tr><td style="background:linear-gradient(135deg,#6366F1,#A855F7 55%,#EC4899);padding:22px 28px;">
-          <span style="font:700 20px/1 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#FFFFFF;">✦ SocialHub</span>
+          <span style="font:700 20px/1 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#FFFFFF;">✦ SocialJug</span>
         </td></tr>
         <tr><td style="padding:28px;font:400 15px/1.6 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#3F3A56;">
           <p style="margin:0 0 6px;">${escapeHtml(hello)}</p>
           <p style="margin:0 0 20px;">Use this code to ${action}:</p>
           <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 0 20px;"><tr>${digits}</tr></table>
-          <p style="margin:0 0 16px;color:#6B6585;font-size:14px;">The code expires in <b>${minutes} minutes</b>. Don't share it with anyone — SocialHub will never ask you for it.</p>
+          <p style="margin:0 0 16px;color:#6B6585;font-size:14px;">The code expires in <b>${minutes} minutes</b>. Don't share it with anyone — SocialJug will never ask you for it.</p>
           ${purpose === 'login' && device ? `<p style="margin:0 0 16px;padding:12px 14px;background:#F8F7FC;border-radius:12px;color:#6B6585;font-size:13px;white-space:pre-line;">This sign-in was requested from:\n${escapeHtml(device)}</p>` : ''}
           <p style="margin:0;color:#8A84A3;font-size:13px;">If you didn't request this, you can ignore this email.${purpose === 'login' ? ' Someone may know your password — please change it.' : ''}</p>
         </td></tr>
       </table>
-      <p style="margin:16px 0 0;font:400 12px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#A19CB8;">SocialHub by Memat Digi</p>
+      <p style="margin:16px 0 0;font:400 12px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#A19CB8;">SocialJug by Memat Digi</p>
     </td></tr>
   </table>
 </body></html>`;
