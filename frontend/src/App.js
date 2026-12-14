@@ -12,8 +12,8 @@ import { RouteFallback } from './components/common/RouteFallback';
 import {
   Login, Register, Dashboard, Accounts, Posts, AddPost, EditPost, Scheduler,
   Inbox, Analytics, AIAgent, Credits, Admin, PrivacyPolicy, TermsAndConditions, preloadAppPages,
+  Home, About, Features, Pricing, BookDemo,
 } from './routes/lazyPages';
-// import Home from './pages/Home';
 
 // Protected Route Component
 const ProtectedRoute = ({ children }) => {
@@ -53,6 +53,11 @@ const PublicRoute = ({ children }) => {
   return <Suspense fallback={<RouteFallback withShell={false} />}>{children}</Suspense>;
 };
 
+// Website pages anyone can read, signed in or not
+const SiteRoute = ({ children }) => (
+  <Suspense fallback={<RouteFallback withShell={false} />}>{children}</Suspense>
+);
+
 // Warm the other app pages once the user is signed in and the browser is idle
 const PreloadWhenSignedIn = () => {
   const { isAuthenticated } = useAuth();
@@ -63,12 +68,18 @@ const PreloadWhenSignedIn = () => {
 function AppRoutes() {
   return (
     <Routes>
+      {/* Public website. "/" sends signed-in users to their dashboard */}
+      <Route path="/" element={<PublicRoute><Home /></PublicRoute>} />
+      <Route path="/about" element={<SiteRoute><About /></SiteRoute>} />
+      <Route path="/features" element={<SiteRoute><Features /></SiteRoute>} />
+      <Route path="/pricing" element={<SiteRoute><Pricing /></SiteRoute>} />
+      <Route path="/book-demo" element={<SiteRoute><BookDemo /></SiteRoute>} />
+
       {/* Public Routes */}
       <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
       <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
       <Route path="/privacy-policy" element={<PublicRoute><PrivacyPolicy/></PublicRoute>} />
       <Route path="/terms-condition" element={<PublicRoute><TermsAndConditions/></PublicRoute>} />
-      {/* <Route path="/" element={<PublicRoute><Home/></PublicRoute>}/> */}
 
       {/* Protected Routes */}
       <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
@@ -84,7 +95,6 @@ function AppRoutes() {
       <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
 
       {/* Redirects */}
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
   );

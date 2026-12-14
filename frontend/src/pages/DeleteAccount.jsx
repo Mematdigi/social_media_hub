@@ -1,5 +1,5 @@
 // pages/DeleteAccount.jsx — public page (link it in Google Play → Data safety → "Delete account URL")
-// Anyone can delete their SocialHub account here by signing in with their email and password.
+// Anyone can delete their SocialJug account here by signing in with their email and password.
 import React, { useState } from 'react';
 import { Sparkles, Trash2, CheckCircle2 } from 'lucide-react';
 import { authAPI, deviceTokenStore } from '../services/api';
@@ -10,12 +10,12 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 
 const DELETED = [
-  'Your SocialHub profile and login',
+  'Your SocialJug profile and login',
   'Connected social accounts and their access tokens',
-  'Your posts, drafts and schedules in SocialHub',
+  'Your posts, drafts and schedules in SocialJug',
   'Uploaded photos and videos stored on our server',
   'AI Agent chats and AI-created images',
-  'Inbox messages and analytics saved in SocialHub',
+  'Inbox messages and analytics saved in SocialJug',
 ];
 
 export default function DeleteAccount() {
@@ -67,14 +67,14 @@ export default function DeleteAccount() {
           <div className="sh-logo-mark sh-logo-mark--lg">
             <Sparkles />
           </div>
-          <span className="font-heading font-bold text-2xl text-slate-900">SocialHub</span>
+          <span className="font-heading font-bold text-2xl text-slate-900">SocialJug</span>
         </div>
 
         {done ? (
           <div className="sh-card !border-emerald-200 p-6 sm:p-8 text-center">
             <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
             <h1 className="mt-3 font-heading text-2xl font-bold text-slate-900">Your account has been deleted</h1>
-            <p className="mt-2 text-slate-600">Your SocialHub account and the data stored with it have been permanently removed.</p>
+            <p className="mt-2 text-slate-600">Your SocialJug account and the data stored with it have been permanently removed.</p>
           </div>
         ) : challenge ? (
           <div className="sh-card p-5 sm:p-8">
@@ -91,8 +91,8 @@ export default function DeleteAccount() {
           </div>
         ) : (
           <div className="sh-card p-5 sm:p-8">
-            <h1 className="font-heading text-xl sm:text-2xl font-bold text-slate-900">Delete your SocialHub account</h1>
-            <p className="mt-2 text-slate-600">This works for accounts created in the SocialHub app or on the website. It permanently deletes:</p>
+            <h1 className="font-heading text-xl sm:text-2xl font-bold text-slate-900">Delete your SocialJug account</h1>
+            <p className="mt-2 text-slate-600">This works for accounts created in the SocialJug app or on the website. It permanently deletes:</p>
             <ul className="mt-3 space-y-1 text-sm text-slate-700 list-disc pl-5">
               {DELETED.map((d) => <li key={d}>{d}</li>)}
             </ul>

@@ -3,7 +3,7 @@
 //   cd /var/www/social_media_hub/backend
 //   node scripts/create-admin.js admin@yourcompany.com "Your Name" 'StrongPassword123'
 //
-// • If the email is new, a normal SocialHub account is created with that password.
+// • If the email is new, a normal SocialJug account is created with that password.
 // • If the account already exists, its password is NOT changed (leave the password out).
 // • The email is added to the Admin list (Admin page → Admins), so no .env edit or restart is needed.
 // Add --company to also make it a company account (free AI, usage tracked).

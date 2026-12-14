@@ -297,7 +297,7 @@ const ThreadView = ({ message, replyContent, setReplyContent, onReply, sending, 
           <p className="text-sm text-white leading-relaxed whitespace-pre-line break-words">{message.replyContent}</p>
         </div>
       )}
-      {/* Replied directly on the platform (not from SocialHub) */}
+      {/* Replied directly on the platform (not from SocialJug) */}
       {message.isReplied && !message.replyContent && (
         <p className="ml-auto w-fit inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200 text-xs font-semibold">
           <Check className="w-3.5 h-3.5" /> You already replied on {message.platform === 'youtube' ? 'YouTube' : message.platform === 'instagram' ? 'Instagram' : 'Facebook'}

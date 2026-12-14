@@ -1,6 +1,6 @@
 // services/agentService.js
 // ─────────────────────────────────────────────────────────────────────────────
-// SocialHub AI Agent — plans, writes, designs, enhances, publishes and schedules
+// SocialJug AI Agent — plans, writes, designs, enhances, publishes and schedules
 // posts on the user's behalf. Runs on Google Gemini or Anthropic Claude.
 //
 // .env:
@@ -111,7 +111,7 @@ const buildSystemPrompt = () => {
   const now = new Date();
   const local = now.toLocaleString('en-IN', { timeZone: TIMEZONE, dateStyle: 'full', timeStyle: 'short' });
 
-  return `You are the SocialHub AI Agent: a senior social media manager, copywriter and art director working on behalf of the user. You plan, write, design, publish and schedule posts on their connected accounts.
+  return `You are the SocialJug AI Agent: a senior social media manager, copywriter and art director working on behalf of the user. You plan, write, design, publish and schedule posts on their connected accounts.
 
 Current date and time: ${local} (India, IST, UTC+05:30). Unless the user says otherwise, the audience is in India and every time is IST.
 

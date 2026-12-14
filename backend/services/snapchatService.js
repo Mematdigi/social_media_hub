@@ -61,7 +61,7 @@ const assertAvailable = () => {
   }
 };
 
-// ─── Signed "state" (CSRF protection + carries the Social Hub user id) ───────
+// ─── Signed "state" (CSRF protection + carries the SocialJug user id) ───────
 const stateSecret = () =>
   process.env.SNAPCHAT_STATE_SECRET || process.env.JWT_SECRET || 'socialhub_super_secret_jwt_key_2024';
 

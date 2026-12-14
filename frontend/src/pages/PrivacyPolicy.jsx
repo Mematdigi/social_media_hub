@@ -16,7 +16,7 @@ const LAST_UPDATED = "6 November 2026";
 const meta = {
   title: "Privacy Policy",
   intro:
-    `This Privacy Policy explains how ${COMPANY.name} ("we", "our" or "us") collects, uses, shares and protects your information when you use Social Hub — our website at media.mematdigi.com and the SocialHub mobile app for Android and iOS (together, the "Service"). By using the Service you agree to this policy. If you do not agree, please do not use the Service.`,
+    `This Privacy Policy explains how ${COMPANY.name} ("we", "our" or "us") collects, uses, shares and protects your information when you use SocialJug — our website at media.mematdigi.com and the SocialJug mobile app for Android and iOS (together, the "Service"). By using the Service you agree to this policy. If you do not agree, please do not use the Service.`,
 };
 
 const sections = [
@@ -130,7 +130,7 @@ const sections = [
       },
       {
         label: "Data usage:",
-        text: "Google user data is used only inside Social Hub to show your connected channels and to publish and schedule the videos you choose to YouTube.",
+        text: "Google user data is used only inside SocialJug to show your connected channels and to publish and schedule the videos you choose to YouTube.",
       },
       {
         label: "Data sharing:",
@@ -154,14 +154,14 @@ const sections = [
   {
     id: "06",
     title: "Meta (Facebook and Instagram) Data",
-    body: "When you connect your Meta account with Facebook Login, we receive your profile name and ID, the Pages and Instagram business accounts you manage, and access tokens for them. We use this data only to publish the content you choose, show your Page messages and statistics, and identify your connected accounts. To remove it, disconnect the account on the Accounts page, delete your SocialHub account (see section 9), or remove SocialHub under Facebook Settings → Business integrations.",
+    body: "When you connect your Meta account with Facebook Login, we receive your profile name and ID, the Pages and Instagram business accounts you manage, and access tokens for them. We use this data only to publish the content you choose, show your Page messages and statistics, and identify your connected accounts. To remove it, disconnect the account on the Accounts page, delete your SocialJug account (see section 9), or remove SocialJug under Facebook Settings → Business integrations.",
   },
   {
     id: "07",
     title: "How Long We Keep Data",
     bullets: [
       "Account data: while your account is active.",
-      "Connected account tokens: until you disconnect the account or delete your SocialHub account.",
+      "Connected account tokens: until you disconnect the account or delete your SocialJug account.",
       "Posts, uploaded photos and videos: until you delete them or your account. We may remove old copies of media files from our servers after they have been published, to save storage — the published posts on the social platforms are not affected.",
       "AI Agent conversations and AI-created images: until you delete the chat or your account.",
       "AI content reports: while your account is active.",
@@ -185,7 +185,7 @@ const sections = [
   {
     id: "09",
     title: "Deleting Your Account and Data",
-    body: "You can permanently delete your SocialHub account and the data stored with it in any of these ways:",
+    body: "You can permanently delete your SocialJug account and the data stored with it in any of these ways:",
     list: [
       {
         label: "In the mobile app:",
@@ -202,7 +202,7 @@ const sections = [
       },
       {
         label: "What is deleted:",
-        text: "your profile and login, connected social accounts and their tokens, posts, drafts and schedules in SocialHub, uploaded photos and videos, AI Agent chats and AI-created images, and Inbox and Analytics data stored by us. Posts that were already published on Facebook, Instagram, YouTube or X remain on those platforms — delete them there if you want them removed.",
+        text: "your profile and login, connected social accounts and their tokens, posts, drafts and schedules in SocialJug, uploaded photos and videos, AI Agent chats and AI-created images, and Inbox and Analytics data stored by us. Posts that were already published on Facebook, Instagram, YouTube or X remain on those platforms — delete them there if you want them removed.",
       },
     ],
   },
@@ -253,7 +253,7 @@ export default function PrivacyPolicy() {
       <main className="legal-page">
         <div className="legal-page__container">
           <header className="legal-page__header">
-            <p className="legal-page__eyebrow">MematDigi &middot; Social Hub</p>
+            <p className="legal-page__eyebrow">MematDigi &middot; SocialJug</p>
             <h1 className="legal-page__title">{meta.title}</h1>
             <p className="legal-page__intro">{meta.intro}</p>
             <p className="legal-page__intro" style={{ marginTop: 8, fontSize: "0.9em", opacity: 0.75 }}>Last updated: {LAST_UPDATED}</p>

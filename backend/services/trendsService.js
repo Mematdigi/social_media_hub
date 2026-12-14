@@ -89,7 +89,7 @@ const fetchGoogleTrends = (geo = 'IN', options = {}) =>
       params: { geo },
       responseType: 'text',
       timeout: 15000,
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SocialHub/1.0)' },
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SocialJug/1.0)' },
     });
     return parseGoogleTrendsRss(res.data);
   }, options);

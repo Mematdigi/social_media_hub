@@ -5,14 +5,14 @@ import { useEffect } from "react";
 const meta = {
   title: "Terms and Conditions",
   intro:
-    "Welcome to MematDigi. These Terms and Conditions govern your use of our website and Social Hub application. Please read them carefully before accessing or using our connected services.",
+    "Welcome to MematDigi. These Terms and Conditions govern your use of our website and SocialJug application. Please read them carefully before accessing or using our connected services.",
 };
 
 const sections = [
   {
     id: "01",
     title: "Acceptance of Terms",
-    body: "By accessing and using the Memat Digi Social Hub dashboard and services at www.mematdigi.com, you agree to be bound by these Terms and Conditions. If you do not agree with any of these terms, you are prohibited from using or accessing this site and its connected services.",
+    body: "By accessing and using the Memat Digi SocialJug dashboard and services at www.mematdigi.com, you agree to be bound by these Terms and Conditions. If you do not agree with any of these terms, you are prohibited from using or accessing this site and its connected services.",
   },
   {
     id: "02",
@@ -39,14 +39,14 @@ const sections = [
     bullets: [
       "Publish or distribute content that is fraudulent, hateful, threatening, pornographic, defamatory, or promotes violence.",
       "Use our automated publishing tools to spam third-party networks or violate the API rate limits of connected platforms.",
-      "Attempt to reverse engineer, decompile, or copy the proprietary software and publishing algorithms contained within the Social Hub.",
+      "Attempt to reverse engineer, decompile, or copy the proprietary software and publishing algorithms contained within the SocialJug.",
       "Upload media or videos that infringe upon the intellectual property or copyright of any third party.",
     ],
   },
   {
     id: "04",
     title: "Account Termination and Disconnection",
-    body: "We reserve the right to suspend or terminate your access to the Memat Digi Social Hub immediately, without prior notice, if you breach these Terms. You may also terminate this agreement at any time by navigating to your dashboard's Accounts section and clicking Disconnect to instantly revoke our application's access to your social media profiles and trigger the deletion of your access tokens.",
+    body: "We reserve the right to suspend or terminate your access to the Memat Digi SocialJug immediately, without prior notice, if you breach these Terms. You may also terminate this agreement at any time by navigating to your dashboard's Accounts section and clicking Disconnect to instantly revoke our application's access to your social media profiles and trigger the deletion of your access tokens.",
   },
   {
     id: "05",
@@ -61,7 +61,7 @@ const sections = [
   {
     id: "07",
     title: "Revisions and Modifications",
-    body: "Memat Digi may revise these Terms of Service for its website at any time without prior notice. By using this website, you are agreeing to be bound by the current version of these Terms and Conditions. We reserve the right to modify or discontinue features of the Social Hub application to remain compliant with third-party Developer Policies.",
+    body: "Memat Digi may revise these Terms of Service for its website at any time without prior notice. By using this website, you are agreeing to be bound by the current version of these Terms and Conditions. We reserve the right to modify or discontinue features of the SocialJug application to remain compliant with third-party Developer Policies.",
   },
   {
     id: "08",
@@ -88,7 +88,7 @@ export default function TermsAndConditions() {
       <main className="legal-page">
         <div className="legal-page__container">
           <header className="legal-page__header">
-            <p className="legal-page__eyebrow">MematDigi &middot; Social Hub</p>
+            <p className="legal-page__eyebrow">MematDigi &middot; SocialJug</p>
             <h1 className="legal-page__title">{meta.title}</h1>
             <p className="legal-page__intro">{meta.intro}</p>
           </header>
