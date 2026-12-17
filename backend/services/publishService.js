@@ -425,7 +425,7 @@ const withRetry = async (fn, maxRetries = 3, delayMs = 2000) => {
 
 // 🆕 Instagram Login tokens ("IG...") must use graph.instagram.com; Page tokens keep graph.facebook.com
 const igHost = (token) => (String(token || '').startsWith('IG')
-  ? `https://graph.instagram.com/${process.env.META_GRAPH_VERSION || 'v25.0'}`
+  ? 'https://graph.instagram.com'
   : 'https://graph.facebook.com/v19.0');
 
 // ═══════════════════════════════════════════════════════════════

@@ -10,7 +10,7 @@ const GRAPH_VERSION = process.env.META_GRAPH_VERSION || 'v25.0';
 const GRAPH = `https://graph.facebook.com/${GRAPH_VERSION}`;
 // 🆕 Instagram Login tokens (they start with "IG") only work on graph.instagram.com.
 //    Facebook/Page tokens ("EAA...") stay on graph.facebook.com — nothing changes for them.
-const IG_GRAPH = `https://graph.instagram.com/${GRAPH_VERSION}`;
+const IG_GRAPH = 'https://graph.instagram.com';
 const isInstagramToken = (token) => typeof token === 'string' && token.startsWith('IG');
 const graphBase = (token) => (isInstagramToken(token) ? IG_GRAPH : GRAPH);
 

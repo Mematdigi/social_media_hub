@@ -306,7 +306,7 @@ router.get('/', authMiddleware, async (req, res) => {
         const page = (account.pages || [])[0] || { pageId: null, pageName: '' }; // 🆕 Instagram Login accounts have no Page
         const igToken = page.pageAccessToken ? decrypt(page.pageAccessToken) : (account.accessToken ? decrypt(account.accessToken) : null);
         if (!igToken) continue;
-        const igApi = igToken.startsWith('IG') ? `https://graph.instagram.com/${process.env.META_GRAPH_VERSION || 'v25.0'}` : 'https://graph.facebook.com/v19.0';
+        const igApi = igToken.startsWith('IG') ? 'https://graph.instagram.com' : 'https://graph.facebook.com/v19.0';
         try {
           const pageToken = igToken;
           const igRes = await cache.cachedGet(`${igApi}/${account.accountId}/media`, { params: { fields: 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp', limit: 5, access_token: pageToken } });
