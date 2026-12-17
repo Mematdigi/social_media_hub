@@ -71,6 +71,25 @@ const exchangeForLongLivedToken = async (shortLivedToken) => {
   return res.data.access_token;
 };
 
+// 🆕 Read ALL Pages the token can see (Graph returns 25 per page by default)
+const fetchAllPages = async (token, fields = 'id,name,access_token,category') => {
+  const all = [];
+  let url = 'https://graph.facebook.com/me/accounts';
+  let params = { fields, limit: 100, access_token: token };
+  for (let i = 0; i < 20 && url; i++) {
+    const res = await axios.get(url, { params });
+    all.push(...(res.data.data || []));
+    url = res.data.paging?.next || null;
+    params = undefined; // "next" already carries every query parameter
+  }
+  return all;
+};
+
+// 🆕 Several Facebook logins per SocialHub user:
+//    each Facebook profile is its own SocialAccount (matched by accountId = Facebook user id).
+//    Connecting a second Facebook ID ADDS it; it never replaces the first one.
+//    Reconnecting the same Facebook ID updates it in place and keeps its SocialHub id,
+//    so posts, schedules and page choices that point to it keep working.
 const saveFacebookAccount = async (userId, accessToken) => {
   const longLivedToken = await exchangeForLongLivedToken(accessToken);
 
@@ -79,10 +98,7 @@ const saveFacebookAccount = async (userId, accessToken) => {
   });
   const profile = profileRes.data;
 
-  const pagesRes = await axios.get('https://graph.facebook.com/me/accounts', {
-    params: { access_token: longLivedToken }
-  });
-  const pages = pagesRes.data.data || [];
+  const pages = await fetchAllPages(longLivedToken);
 
   let followers = 0;
   if (pages.length > 0) {
@@ -95,54 +111,58 @@ const saveFacebookAccount = async (userId, accessToken) => {
     } catch (_) {}
   }
 
+  // keep the user's earlier page ticks (pages that are new start ticked)
+  const existing = await SocialAccount.findOne({ userId, platform: 'facebook', accountId: profile.id }).lean();
+  const wasSelected = new Map((existing?.pages || []).map(p => [p.pageId, p.isSelected !== false]));
+
   const saved = await SocialAccount.findOneAndUpdate(
-    { userId, platform: 'facebook' },
+    { userId, platform: 'facebook', accountId: profile.id },
     {
-      id:             uuidv4(),
-      userId,
-      platform:       'facebook',
-      accountName:    profile.name,
-      accountId:      profile.id,
-      profilePicture: profile.picture?.data?.url,
-      accessToken:    encrypt(longLivedToken),
-      tokenExpiry:    new Date(Date.now() + 60 * 24 * 60 * 60 * 1000), // 60 days
-      isActive:       true,
-      followers,
-      pages: pages.map(p => ({
-        pageId:          p.id,
-        pageName:        p.name,
-        pageAccessToken: encrypt(p.access_token),
-        category:        p.category || '',
-        isSelected:      true
-      })),
-      connectedAt: new Date()
+      $set: {
+        userId,
+        platform:       'facebook',
+        accountName:    profile.name,
+        accountId:      profile.id,
+        profilePicture: profile.picture?.data?.url,
+        accessToken:    encrypt(longLivedToken),
+        tokenExpiry:    new Date(Date.now() + 60 * 24 * 60 * 60 * 1000), // 60 days
+        isActive:       true,
+        followers,
+        pages: pages.map(p => ({
+          pageId:          p.id,
+          pageName:        p.name,
+          pageAccessToken: encrypt(p.access_token),
+          category:        p.category || '',
+          isSelected:      wasSelected.has(p.id) ? wasSelected.get(p.id) : true,
+        })),
+        connectedAt: new Date(),
+      },
+      $setOnInsert: { id: uuidv4() },
     },
     { upsert: true, new: true }
   );
 
-  logger.info('🔗', `Facebook saved for user ${userId} — ${pages.length} pages found`);
+  logger.info('🔗', `Facebook ${existing ? 'updated' : 'added'} for user ${userId}: ${profile.name} (${pages.length} pages)`);
   return saved;
 };
 
 // ─────────────────────────────────────────────────────────────
 // Instagram helper
+// 🆕 Each Instagram account is its own SocialAccount (matched by its Instagram id).
+//    Connecting through another Facebook ID ADDS its Instagram accounts; earlier ones stay.
+//    Reconnecting keeps the same SocialHub id (posts and schedules keep working).
 // ─────────────────────────────────────────────────────────────
 const saveInstagramAccount = async (userId, accessToken) => {
   const longLivedToken = await exchangeForLongLivedToken(accessToken);
 
-  const pagesRes = await axios.get('https://graph.facebook.com/me/accounts', {
-    params: { fields: 'id,name,access_token,instagram_business_account,category', access_token: longLivedToken }
-  });
-  
-  const pages = pagesRes.data.data || [];
-  logger.info('DEBUG: Meta returned these accounts:', JSON.stringify(pages));
-
+  const pages = await fetchAllPages(longLivedToken, 'id,name,access_token,instagram_business_account,category');
   const pagesWithIG = pages.filter(p => p.instagram_business_account?.id);
-  
+
   if (pagesWithIG.length === 0) {
     throw new Error('No Instagram Business account found.');
   }
 
+  let added = 0, updated = 0;
   for (const page of pagesWithIG) {
     const igId = page.instagram_business_account.id;
     const pageAccessToken = page.access_token;
@@ -152,32 +172,37 @@ const saveInstagramAccount = async (userId, accessToken) => {
     });
     const ig = igRes.data;
 
+    const before = await SocialAccount.exists({ userId, platform: 'instagram', accountId: ig.id });
     await SocialAccount.findOneAndUpdate(
       { userId, platform: 'instagram', accountId: ig.id },
       {
-        id: uuidv4(),
-        userId,
-        platform: 'instagram',
-        accountName: ig.name || ig.username,
-        accountId: ig.id,
-        profilePicture: ig.profile_picture_url || '',
-        accessToken: encrypt(longLivedToken),
-        isActive: true,
-        followers: ig.followers_count || 0,
-        pages: [{
-          pageId: page.id,
-          pageName: page.name,
-          pageAccessToken: encrypt(pageAccessToken),
-          category: page.category || '',
-          isSelected: true
-        }],
-        connectedAt: new Date()
+        $set: {
+          userId,
+          platform: 'instagram',
+          loginType: null,               // connected through Facebook (Page token)
+          accountName: ig.name || ig.username,
+          accountId: ig.id,
+          profilePicture: ig.profile_picture_url || '',
+          accessToken: encrypt(longLivedToken),
+          isActive: true,
+          followers: ig.followers_count || 0,
+          pages: [{
+            pageId: page.id,
+            pageName: page.name,
+            pageAccessToken: encrypt(pageAccessToken),
+            category: page.category || '',
+            isSelected: true
+          }],
+          connectedAt: new Date(),
+        },
+        $setOnInsert: { id: uuidv4() },
       },
       { upsert: true, new: true }
     );
+    if (before) updated++; else added++;
   }
 
-  logger.info('🔗', `Processed ${pagesWithIG.length} Instagram accounts for user ${userId}`);
+  logger.info('🔗', `Instagram for user ${userId}: ${added} added, ${updated} updated`);
 };
 
 // ─────────────────────────────────────────────────────────────
