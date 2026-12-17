@@ -106,7 +106,7 @@ backend/
     publishService.js
     razorpayService.js
     snapchatPublisher.js
-    snapchatService.js
+    snapchatService.js 
     thumbnailService.js
     trendsService.js
     videoService.js

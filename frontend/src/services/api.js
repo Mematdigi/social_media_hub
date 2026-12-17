@@ -20,7 +20,7 @@ api.interceptors.request.use(
     return config;
   },
   (error) => Promise.reject(error)
-);
+); 
 
 // Response interceptor - handle 401
 api.interceptors.response.use(
