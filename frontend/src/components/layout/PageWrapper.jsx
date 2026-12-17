@@ -16,7 +16,7 @@ const titleFor = (pathname) => {
   if (pathname === '/posts/new') return 'Create post';
   if (/^\/posts\/[^/]+\/edit$/.test(pathname)) return 'Edit post';
   const item = [...navItems, adminItem].find((i) => pathname === i.path || pathname.startsWith(`${i.path}/`));
-  return item?.label || 'SocialHub';
+  return item?.label || 'SocialJug';
 };
 
 /**
@@ -112,7 +112,7 @@ export const PageWrapper = ({ children, title, noPadding = false, fill = false }
               <Sparkles />
             </div>
             <div className="min-w-0 leading-tight">
-              <span className="block font-heading font-semibold text-[0.9375rem] tracking-tight text-slate-900">SocialHub</span>
+              <span className="block font-heading font-semibold text-[0.9375rem] tracking-tight text-slate-900">SocialJug</span>
               <span className="block text-[11px] text-slate-500 truncate">{titleFor(pathname)}</span>
             </div>
           </div>

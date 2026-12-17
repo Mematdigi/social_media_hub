@@ -49,7 +49,7 @@ const runTest = async (results, permission, endpoint, fn) => {
 const skip = (results, permission, detail) => results.push({ permission, ok: null, endpoint: '-', detail });
 
 /**
- * @param {string} userId           the admin's SocialHub user id
+ * @param {string} userId           the admin's SocialJug user id
  * @param {{ allowActions?: boolean }} options
  * @returns {Promise<{ facebookAccount, instagramAccount, page, results }>}
  */
@@ -120,7 +120,7 @@ const runMetaPermissionTests = async (userId, { allowActions = false } = {}) => 
       } else {
         await runTest(results, 'pages_manage_posts', `POST /${pageId}/feed (hidden) + DELETE`, async () => {
           const post = await graph('post', `${pageId}/feed`, pageToken, {
-            message: `SocialHub API test ${new Date().toISOString()} (hidden, deleted automatically)`,
+            message: `SocialJug API test ${new Date().toISOString()} (hidden, deleted automatically)`,
             published: false,
           });
           await graph('delete', post.id, pageToken);

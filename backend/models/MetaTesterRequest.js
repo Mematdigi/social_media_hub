@@ -17,7 +17,7 @@ const mongoose = require('mongoose');
 
 const metaTesterRequestSchema = new mongoose.Schema({
   id:               { type: String, required: true, unique: true },
-  userId:           { type: String, required: true, unique: true }, // one request per SocialHub user
+  userId:           { type: String, required: true, unique: true }, // one request per SocialJug user
   userEmail:        { type: String, default: '' },
   userName:         { type: String, default: '' },
   facebookUsername: { type: String, required: true },              // e.g. "suraj.kumar" or a numeric profile ID

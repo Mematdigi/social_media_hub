@@ -84,7 +84,7 @@ export const Sidebar = ({
             <Sparkles />
           </div>
           {!collapsed && (
-            <span className="font-heading font-bold text-lg tracking-tight text-slate-900 truncate">SocialHub</span>
+            <span className="font-heading font-bold text-lg tracking-tight text-slate-900 truncate">SocialJug</span>
           )}
         </div>
         {isMobile && (
