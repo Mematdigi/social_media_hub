@@ -536,7 +536,7 @@ const AdminsCard = () => {
   return (
     <section>
       <h3 className="mb-1 font-heading text-lg font-bold text-slate-900">Admins</h3>
-      <p className="mb-3 text-sm text-slate-500">They can open this page, give credits and approve payments. Their own AI use is free and tracked. The person must already have a SocialHub account with this email.</p>
+      <p className="mb-3 text-sm text-slate-500">They can open this page, give credits and approve payments. Their own AI use is free and tracked. The person must already have a SocialJug account with this email.</p>
       <div className="mb-3 flex flex-wrap gap-2">
         {data.fromEnv.map((e) => <span key={e} className="rounded-full bg-slate-100 px-3 py-1 text-sm text-slate-600" title="From ADMIN_EMAILS in backend/.env">{e} · .env</span>)}
         {data.added.map((e) => (

@@ -351,7 +351,7 @@ export const PlatformCard = ({
               Disconnect {account?.accountName || config.name}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              This will remove this specific account from SocialHub. You can reconnect it anytime.
+              This will remove this specific account from SocialJug. You can reconnect it anytime.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

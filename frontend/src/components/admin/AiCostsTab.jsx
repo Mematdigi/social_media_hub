@@ -452,10 +452,10 @@ const AiCostsTab = () => {
               hint="Unpriced = model missing in Prices. Estimated = Google sent no token counts." />
           </div>
 
-          <Section title="Compare with your Google bill" hint="Open AI Studio → Spend, pick the same days, and type the ₹ total. Google's days are US Pacific time and costs can take up to 24 h to appear, so small differences are normal. Calls made before this update was installed are not in SocialHub's numbers.">
+          <Section title="Compare with your Google bill" hint="Open AI Studio → Spend, pick the same days, and type the ₹ total. Google's days are US Pacific time and costs can take up to 24 h to appear, so small differences are normal. Calls made before this update was installed are not in SocialJug's numbers.">
             <div className="flex flex-wrap items-center gap-4 text-sm">
               <label className="flex items-center gap-2">Google AI Studio cost ₹ <input type="number" value={googleInr} onChange={(e) => setGoogleInr(e.target.value)} className="w-32 rounded-lg border border-slate-200 px-2 py-1 text-right" /></label>
-              <span>SocialHub recorded <b>{inr(t.costInr)}</b></span>
+              <span>SocialJug recorded <b>{inr(t.costInr)}</b></span>
               {diff !== null && (
                 <span className={cn('rounded-full px-3 py-1 text-xs font-semibold', Math.abs(diff) <= 5 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800')}>
                   {diff >= 0 ? '+' : ''}{diff.toFixed(1)}% {Math.abs(diff) <= 5 ? '— matches' : '— check Prices / the ₹ rate'}

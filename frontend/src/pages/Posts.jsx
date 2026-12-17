@@ -124,7 +124,7 @@ const loadPostsTargetedData = useCallback(async () => {
 
   const handleDelete = async (postId, deleteFromPlatform = true) => {
     if (typeof postId === 'string' && postId.startsWith('live-')) {
-      toast.error("This post wasn't published through SocialHub — delete it directly on the platform instead.");
+      toast.error("This post wasn't published through SocialJug — delete it directly on the platform instead.");
       return;
     }
     try {

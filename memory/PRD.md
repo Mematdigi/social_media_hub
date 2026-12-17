@@ -1,7 +1,7 @@
-# SocialHub - Social Media Management Dashboard PRD
+# SocialJug - Social Media Management Dashboard PRD
 
 ## Original Problem Statement
-Build "SocialHub" — a Social Media Management Dashboard with React + FastAPI + MongoDB + JWT Auth + Passport.js OAuth structure. Features include auth, 25 social platform connections, and post management (create/edit/delete posts with platform selection).
+Build "SocialJug" — a Social Media Management Dashboard with React + FastAPI + MongoDB + JWT Auth + Passport.js OAuth structure. Features include auth, 25 social platform connections, and post management (create/edit/delete posts with platform selection).
 
 ## User Choices
 - Authentication: JWT-based custom auth (email/password)

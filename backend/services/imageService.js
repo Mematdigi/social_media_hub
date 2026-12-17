@@ -207,7 +207,7 @@ const resolveLocalUpload = (urlOrPath) => {
   } catch (_) { /* keep raw value */ }
 
   if (!pathname.startsWith('/uploads/')) {
-    throw fail('Only images uploaded to SocialHub (or generated here) can be used.', 400);
+    throw fail('Only images uploaded to SocialJug (or generated here) can be used.', 400);
   }
   const filename = path.basename(decodeURIComponent(pathname));
   const filePath = path.join(UPLOAD_DIR, filename);

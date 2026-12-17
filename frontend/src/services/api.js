@@ -20,7 +20,7 @@ api.interceptors.request.use(
     return config;
   },
   (error) => Promise.reject(error)
-);
+); 
 
 // Response interceptor - handle 401
 api.interceptors.response.use(
@@ -31,7 +31,9 @@ api.interceptors.response.use(
     const isAuthForm = /\/auth\/(login|register|verify-otp|resend-otp|delete-account)/.test(url);
     if (error.response?.status === 401 && !isAuthForm) {
       localStorage.removeItem('socialhub_token');
-      window.location.href = '/login';
+      // An expired session must not bounce a visitor off the public website
+      const onWebsite = ['/', '/about', '/features', '/pricing', '/book-demo'].includes(window.location.pathname);
+      if (!onWebsite) window.location.href = '/login';
     }
     return Promise.reject(error);
   }

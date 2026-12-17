@@ -32,7 +32,7 @@ const isConfigured = () => Boolean(appId() && appSecret());
 const backendUrl = () => (process.env.BACKEND_URL || process.env.FRONTEND_URL || '').replace(/\/$/, '');
 const redirectUri = () => `${backendUrl()}/api/accounts/oauth/instagram-direct/callback`;
 
-// ─── signed state (CSRF + carries the SocialHub user id) ────────────────────
+// ─── signed state (CSRF + carries the SocialJug user id) ────────────────────
 const stateSecret = () => process.env.JWT_SECRET || 'socialhub_super_secret_jwt_key_2024';
 const signState = (userId) => jwt.sign({ uid: userId, purpose: 'ig_direct_connect' }, stateSecret(), { expiresIn: '10m' });
 const verifyState = (state) => {

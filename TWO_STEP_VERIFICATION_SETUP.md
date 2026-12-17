@@ -24,7 +24,7 @@ SMTP_PORT=465
 SMTP_SECURE=true
 SMTP_USER=no-reply@mematdigi.com
 SMTP_PASS=xxxx xxxx xxxx xxxx        # Gmail/Workspace: an App Password, not the normal password
-MAIL_FROM="SocialHub <no-reply@mematdigi.com>"
+MAIL_FROM="SocialJug <no-reply@mematdigi.com>"
 
 # ── Two-step verification ──────────────────────────
 TWO_FACTOR_ENABLED=true              # set false to switch the code step off

@@ -44,7 +44,7 @@ Without it, only `.mp4` videos are accepted and length / size checks are skipped
 | `backend/models/Post.js` | new field `snapchatOptions` |
 | `backend/routes/posts.js` | save `snapchatOptions` on create / update |
 | `backend/services/publishService.js` | pass `snapchatOptions` to the publisher; Snapchat profile link in `resolvePermalinks` |
-| `frontend/src/components/accounts/PlatformCard.jsx` | Snapchat joins the popup connect list (so users stay in Social Hub) |
+| `frontend/src/components/accounts/PlatformCard.jsx` | Snapchat joins the popup connect list (so users stay in SocialJug) |
 | `frontend/src/components/posts/PostForm.jsx` | Story / Saved Story / Spotlight selector (shown only when Snapchat is selected) |
 
 ## 4. How to test

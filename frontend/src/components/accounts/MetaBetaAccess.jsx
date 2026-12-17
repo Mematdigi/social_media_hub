@@ -8,7 +8,7 @@
 //   1. send us your Facebook username        (saved → Admin → Meta testers)
 //   2. register as a Facebook developer      (developers.facebook.com, free)
 //   3. accept our invite                     (developers.facebook.com/requests)
-//   4. connect Facebook in SocialHub
+//   4. connect Facebook in SocialJug
 // The user always sees their request status. Hidden when META_BETA_MODE=false.
 // 🆕 Condition: users who can't connect yet (not admin / not an approved tester) get this dialog
 //    when they click Connect, instead of Facebook's "This app isn't available" page.
@@ -126,7 +126,7 @@ export const MetaBetaAccess = ({ platformName = 'Facebook', open: openProp, onOp
           <DialogHeader>
             <DialogTitle className="font-heading">Get Facebook &amp; Instagram beta access</DialogTitle>
             <DialogDescription>
-              Meta is still reviewing SocialHub. Until then, only beta testers can connect Facebook and Instagram. It takes about 3 minutes.
+              Meta is still reviewing SocialJug. Until then, only beta testers can connect Facebook and Instagram. It takes about 3 minutes.
             </DialogDescription>
           </DialogHeader>
 
@@ -171,7 +171,7 @@ export const MetaBetaAccess = ({ platformName = 'Facebook', open: openProp, onOp
               <p>After we add you (status <b>Invite sent</b>), open <LinkOut href="https://developers.facebook.com/requests/">developers.facebook.com/requests</LinkOut> and click <b>Confirm</b> next to <b>{APP_NAME}</b>.</p>
             </Step>
 
-            <Step n={4} title={`Connect ${platformName} in SocialHub`} done={request?.status === 'active'}>
+            <Step n={4} title={`Connect ${platformName} in SocialJug`} done={request?.status === 'active'}>
               <p>Close this window and click <b>Connect</b>. Choose your business portfolio and your Page, then finish.</p>
               <p className="mt-1 text-xs text-slate-500">Seeing "It looks like this app isn't available"? Step 3 isn't done yet. Your Page isn't listed? You must be an admin of that Page.</p>
             </Step>
