@@ -16,7 +16,7 @@ const axios = require('axios');
 const jwt = require('jsonwebtoken');
 
 const VERSION = process.env.META_GRAPH_VERSION || 'v25.0';
-const IG_GRAPH = `https://graph.instagram.com/${VERSION}`;
+const IG_GRAPH = 'https://graph.instagram.com';
 
 // Permissions for Business Login for Instagram (these are what you request in App Review)
 const SCOPES = [
