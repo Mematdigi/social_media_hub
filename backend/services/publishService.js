@@ -152,7 +152,41 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
         }
       } 
       
-      // 3. NATIVE PHOTO UPLOAD
+      // 3. MULTI-PHOTO POST (Facebook "carousel")
+      // Facebook has no carousel type like Instagram. A multi-photo Page post is made by:
+      //   a) uploading every photo with published=false (gives a photo ID, nothing appears yet)
+      //   b) creating ONE /feed post that attaches all those photo IDs
+      else if (mediaUrls.filter(u => u?.trim() && !/\.(mp4|mov|webm|avi|mkv)/i.test(u)).length > 1) {
+        const imageUrls = mediaUrls
+          .filter(u => u?.trim() && !/\.(mp4|mov|webm|avi|mkv)/i.test(u))
+          .slice(0, 10);
+
+        logger.info('🖼️', `Facebook: Uploading ${imageUrls.length} photos for a multi-photo post on page ${pageId}`);
+
+        // a) Upload each photo unpublished, in order, so the post keeps the user's order
+        const photoIds = [];
+        for (const url of imageUrls) {
+          const photoRes = await withRetry(() => axios.post(`https://graph.facebook.com/v19.0/${pageId}/photos`, {
+            url: encodeURI(url),
+            published: false,
+            access_token: pageToken
+          }));
+          photoIds.push(photoRes.data.id);
+        }
+
+        // b) One feed post with all photos attached
+        const attached_media = photoIds.map(id => ({ media_fbid: id }));
+        const res = await axios.post(`https://graph.facebook.com/v19.0/${pageId}/feed`, {
+          message: content || '',
+          attached_media,
+          access_token: pageToken
+        });
+
+        logger.info('✅', `Facebook multi-photo post published! ID: ${res.data.id} (${photoIds.length} photos)`);
+        return { postId: res.data.id };
+      }
+
+      // 4. NATIVE PHOTO UPLOAD (single image)
       else {
         logger.info('🖼️', `Facebook: Uploading native photo to page ${pageId}`);
         const res = await axios.post(`https://graph.facebook.com/v19.0/${pageId}/photos`, {

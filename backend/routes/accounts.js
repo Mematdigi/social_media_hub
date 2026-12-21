@@ -16,7 +16,7 @@ const router = express.Router();
 
 // ─────────────────────────────────────────────────────────────
 // OAuth credentials from .env for outh 
-// ─────────────────────────────────────────────────────────────
+// ─────────────────────── ──────────────────────────────────────
 const OAUTH_CREDENTIALS = {
   facebook:  { clientId: process.env.FB_CLIENT_ID,      clientSecret: process.env.FB_CLIENT_SECRET },
   instagram: { clientId: process.env.IG_CLIENT_ID || process.env.FB_CLIENT_ID, clientSecret: process.env.IG_CLIENT_SECRET || process.env.FB_CLIENT_SECRET },
