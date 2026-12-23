@@ -66,6 +66,7 @@ app.use('/api/credits', creditRoutes); // 🆕 AI credits & plans
 app.use('/api/admin', adminRoutes);     // 🆕 Admin page
 app.use('/api/meta-access', metaAccessRoutes); // 🆕 Facebook/Instagram beta access requests
 app.use('/api/payments', paymentRoutes); // 🆕 Razorpay (website)
+app.use('/api/invoices', require('./routes/invoices')); // 🆕 Invoices (users + admin)
 app.use('/api/public', require('./routes/public')); // Website: plans + Book a Demo (no sign-in)
 
 // Health check

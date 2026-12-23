@@ -6,6 +6,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { Link } from 'react-router-dom';
 import { Check, Crown, FileText, Image as ImageIcon, Loader2, Sparkles, Video, X, Zap, Clock, CreditCard, Smartphone, Landmark, FlaskConical, Building2, Phone, Mail, MessageCircle } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -531,6 +532,9 @@ const Credits = () => {
                 <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold capitalize', p.status === 'paid' ? STATUS_STYLE.approved : STATUS_STYLE.rejected)}>
                   {p.status}
                 </span>
+                {p.status === 'paid' && (
+                  <Link to="/invoices" className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm hover:border-indigo-300">Invoice</Link>
+                )}
               </div>
             ))}
           </div>

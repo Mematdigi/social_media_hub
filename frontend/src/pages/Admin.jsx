@@ -7,6 +7,7 @@
 //   • Requests — approve after you receive the payment → the plan's credits are added
 //   • Users    — search anyone and add / remove AI post, image and video credits
 //   • Payments — Razorpay payments made on the website (credits are added automatically)
+//   • Invoices — 🆕 every user's invoices (view / PDF / correct details) + your company details
 //   • Plans    — prices, GST, credits per plan, the ₹149 top-up and the free sign-up credits
 // ─────────────────────────────────────────────────────────────────────────────
 import React, { useCallback, useEffect, useState } from 'react';
@@ -18,6 +19,7 @@ import { adminAPI } from '../services/api';
 import { cn } from '../lib/utils';
 import AiCostsTab from '../components/admin/AiCostsTab'; // 🆕
 import MetaTestersTab from '../components/admin/MetaTestersTab'; // 🆕 Facebook/Instagram beta testers
+import InvoicesTab from '../components/admin/InvoicesTab'; // 🆕 every user's invoices + company details
 
 const errorText = (error, fallback) => error?.response?.data?.detail || error?.message || fallback;
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -681,7 +683,7 @@ const SettingsTab = () => {
 };
 
 // ── Page ─────────────────────────────────────────────────────────────────────
-const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['requests', 'Upgrade requests'], ['metatesters', 'Meta testers'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
+const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['invoices', 'Invoices'], ['requests', 'Upgrade requests'], ['metatesters', 'Meta testers'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
 
 const Admin = () => {
   const [tab, setTab] = useState('usage');
@@ -739,6 +741,7 @@ const Admin = () => {
       {tab === 'aicosts' && <AiCostsTab />}
       {tab === 'creators' && <CreatorsTab />}
       {tab === 'payments' && <PaymentsTab />}
+      {tab === 'invoices' && <InvoicesTab />}
       {tab === 'requests' && <RequestsTab onChanged={loadOverview} />}
       {tab === 'metatesters' && <MetaTestersTab />}
       {tab === 'users' && <UsersTab />}

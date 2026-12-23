@@ -29,7 +29,8 @@ export const PostCard = ({ post, onDelete }) => {
   const isSynced    = post.syncedFromPlatform;
 
  const handleDelete = async () => {
-    const isInstagramPost = post.platforms?.includes('instagram');
+    // Only live Instagram posts need Meta Business Suite (scheduled / draft posts are just removed)
+    const isInstagramPost = isPublished && deleteFromPlatform && post.platforms?.includes('instagram');
 
     // ✅ Pre-open popup SYNCHRONOUSLY while user gesture is still alive.
     // This is the only reliable way to bypass popup blockers.
@@ -194,6 +195,8 @@ export const PostCard = ({ post, onDelete }) => {
                 <AlertDialogDescription>
                   {isPublished
                     ? 'This post is live on social media. Choose what to delete.'
+                    : post.status === 'scheduled'
+                    ? 'This scheduled post will be cancelled and will not be published. This cannot be undone.'
                     : 'This action cannot be undone.'}
                 </AlertDialogDescription>
               </AlertDialogHeader>
@@ -255,6 +258,8 @@ export const PostCard = ({ post, onDelete }) => {
                 >
                   {deleting
                     ? 'Deleting...'
+                    : !isPublished
+                    ? (post.status === 'scheduled' ? 'Delete scheduled post' : 'Delete post')
                     : deleteFromPlatform
                     ? 'Delete Everywhere'
                     : 'Remove from App'}

@@ -125,6 +125,8 @@ const fulfil = async (orderId, { paymentId, method = null, via }) => {
     plan: payment.packKind === 'plan' ? payment.packId : null,
   });
   logger.success(`💳 Razorpay: ${payment.userEmail} paid ₹${payment.amount / 100} for ${payment.packName} (${via})`);
+  // 🆕 Number the invoice right away (never blocks the payment)
+  require('./invoiceService').ensureInvoice(payment.toObject ? payment.toObject() : payment).catch((e) => logger.error('🧾 Invoice number failed:', e.message));
   return { alreadyDone: false, payment };
 };
 

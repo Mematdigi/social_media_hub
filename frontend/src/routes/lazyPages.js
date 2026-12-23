@@ -28,6 +28,7 @@ const loaders = {
   '/agent': () => import(/* webpackChunkName: "page-agent" */ '../pages/AIAgent'),
   '/credits': () => import(/* webpackChunkName: "page-credits" */ '../pages/Credits'),
   '/admin': () => import(/* webpackChunkName: "page-admin" */ '../pages/Admin'),
+  '/invoices': () => import(/* webpackChunkName: "page-invoices" */ '../pages/Invoices'), // 🆕
 };
 
 const started = new Map();
@@ -94,6 +95,7 @@ export const Analytics = page('/analytics');
 export const AIAgent = page('/agent');
 export const Credits = page('/credits');
 export const Admin = page('/admin');
+export const Invoices = page('/invoices'); // 🆕
 
 // Start downloading the page for the current URL immediately — in parallel with
 // the sign-in check — instead of waiting for it (removes a network waterfall).

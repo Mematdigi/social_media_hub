@@ -11,7 +11,7 @@ import { RouteFallback } from './components/common/RouteFallback';
 // Pages — each one is loaded on demand (see routes/lazyPages.js)
 import {
   Login, Register, Dashboard, Accounts, Posts, AddPost, EditPost, Scheduler,
-  Inbox, Analytics, AIAgent, Credits, Admin, PrivacyPolicy, TermsAndConditions, preloadAppPages,
+  Inbox, Analytics, AIAgent, Credits, Admin, Invoices, PrivacyPolicy, TermsAndConditions, preloadAppPages,
   Home, About, Features, Pricing, BookDemo,
 } from './routes/lazyPages';
 
@@ -93,6 +93,7 @@ function AppRoutes() {
       <Route path="/agent" element={<ProtectedRoute><AIAgent /></ProtectedRoute>} />
       <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
       <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
+      <Route path="/invoices" element={<ProtectedRoute><Invoices /></ProtectedRoute>} />
 
       {/* Redirects */}
       <Route path="*" element={<Navigate to="/login" replace />} />

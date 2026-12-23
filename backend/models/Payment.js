@@ -27,6 +27,11 @@ const paymentSchema = new mongoose.Schema({
   error:     { type: String, default: '' },
   createdAt: { type: Date, default: Date.now, index: true },
   paidAt:    { type: Date, default: null },
+
+  // 🆕 Invoice — numbered once, when the payment is paid (see services/invoiceService.js)
+  invoiceNo:   { type: String, index: { unique: true, sparse: true } }, // e.g. SJ/2026-27/0001 (no default: sparse index)
+  invoiceDate: { type: Date },
+  billTo:      { type: mongoose.Schema.Types.Mixed },   // customer's billing details, frozen on the invoice
 });
 
 module.exports = mongoose.model('Payment', paymentSchema);

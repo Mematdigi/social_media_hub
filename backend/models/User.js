@@ -23,6 +23,22 @@ const userSchema = new mongoose.Schema({
     expiresAt:  { type: Date,   required: true },
   }],
   lastLoginAt: { type: Date, default: null },
+
+  // 🆕 Billing details printed on invoices (edited on the Invoices page)
+  billing: {
+    _id:      false,
+    name:     { type: String, default: '' },   // person or business name on the invoice
+    company:  { type: String, default: '' },
+    gstin:    { type: String, default: '' },   // optional — only for GST-registered businesses
+    address1: { type: String, default: '' },
+    address2: { type: String, default: '' },
+    city:     { type: String, default: '' },
+    state:    { type: String, default: '' },
+    pincode:  { type: String, default: '' },
+    country:  { type: String, default: 'India' },
+    phone:    { type: String, default: '' },
+    updatedAt:{ type: Date, default: null },
+  },
   createdAt: { type: Date, default: Date.now }
 });
 

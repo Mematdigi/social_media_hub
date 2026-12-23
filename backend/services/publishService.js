@@ -23,7 +23,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
           access_token: pageToken
         });
         return { postId: res.data.id };
-      }
+      } 
 
       const mediaUrl = mediaUrls[0];
       const isVideo = mediaType === 'video' || /\.(mp4|mov|webm|avi|mkv)/i.test(mediaUrl);
@@ -628,7 +628,7 @@ const publishToAccount = async (account, post) => {
 
 // ═══════════════════════════════════════════════════════════════
 // MAIN EXPORT
-// ═══════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════ ══════════
 
 
 // ── 🆕 YouTube custom thumbnail ─────────────────────────────────────────────

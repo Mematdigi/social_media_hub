@@ -258,6 +258,19 @@ export const paymentsAPI = {
   dummyComplete: (data)   => api.post('/payments/dummy/complete', data),
 };
 
+// 🆕 Invoices — every user sees their own; admins see everyone's
+export const invoicesAPI = {
+  list:        ()          => api.get('/invoices'),
+  billing:     ()          => api.get('/invoices/billing'),
+  saveBilling: (data)      => api.put('/invoices/billing', data),
+  html:        (id)        => api.get(`/invoices/${id}/html`, { responseType: 'blob' }),
+  pdf:         (id)        => api.get(`/invoices/${id}/pdf`, { responseType: 'blob', timeout: 60000 }),
+  adminList:   (params)    => api.get('/invoices/admin/all', { params }),
+  seller:      ()          => api.get('/invoices/admin/seller'),
+  saveSeller:  (data)      => api.put('/invoices/admin/seller', data),
+  setBillTo:   (id, data)  => api.put(`/invoices/admin/${id}/bill-to`, data),
+};
+
 // 🆕 Admin page (only ADMIN_EMAILS)
 export const adminAPI = {
   overview:       ()               => api.get('/admin/overview'),

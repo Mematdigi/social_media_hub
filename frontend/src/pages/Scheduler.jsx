@@ -186,7 +186,7 @@ export default function Scheduler() {
             </div>
           </div>
           <div className="min-w-0 space-y-4 xl:sticky xl:top-6">
-            <DayAgenda dateKey={selectedDate} posts={selectedDatePosts} onPublish={handlePublish} onCreate={planPostOn} />
+            <DayAgenda dateKey={selectedDate} posts={selectedDatePosts} onPublish={handlePublish} onCreate={planPostOn} onDelete={handleDelete} />
             <UpNext data={calendarData} onSelect={selectDay} />
           </div>
         </div>
