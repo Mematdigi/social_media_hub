@@ -4,13 +4,13 @@
 // each one viewable, printable and downloadable as a PDF.
 // Admins see every user's invoices on Admin → Invoices.
 // ─────────────────────────────────────────────────────────────────────────────
-import React, { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Download, Eye, Loader2, Receipt, Save, MapPin } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { PageHeader } from '../components/layout/PageHeader';
-import { invoicesAPI } from '../services/api';
+import { creditsAPI, invoicesAPI } from '../services/api';
 import { downloadInvoice, invoiceError, viewInvoice } from '../utils/invoiceFiles';
 import { INDIAN_STATES } from '../utils/indianStates';
 import { cn } from '../lib/utils';
@@ -120,8 +120,16 @@ export const InvoiceActions = ({ invoice }) => {
   );
 };
 
+// Admins also get "All customers" here (the same view as Admin → Invoices)
+const AdminInvoices = lazy(() => import('../components/admin/InvoicesTab'));
+
 export default function Invoices() {
   const [list, setList] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const view = isAdmin && params.get('view') === 'all' ? 'all' : 'mine';
+
+  useEffect(() => { creditsAPI.get().then((r) => setIsAdmin(Boolean(r.data?.isAdmin))).catch(() => {}); }, []);
 
   const load = useCallback(() => {
     invoicesAPI.list().then((r) => setList(r.data || [])).catch((e) => { toast.error(e?.response?.data?.detail || 'Could not load invoices'); setList([]); });
@@ -130,7 +138,22 @@ export default function Invoices() {
 
   return (
     <PageWrapper>
-      <PageHeader icon={Receipt} title="Invoices" subtitle="Your billing details and every invoice for your payments" />
+      <PageHeader icon={Receipt} title="Invoices" subtitle={view === 'all' ? 'Every customer\'s invoices and your company details' : 'Your billing details and every invoice for your payments'} />
+
+      {isAdmin && (
+        <div role="tablist" aria-label="Whose invoices" className="mb-6 inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+          {[['mine', 'My invoices'], ['all', 'All customers (admin)']].map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setParams(id === 'all' ? { view: 'all' } : {}, { replace: true })}
+              className={cn('h-10 rounded-lg px-4 text-sm font-semibold transition-colors', view === id ? 'bg-indigo-600 text-white shadow' : 'text-slate-600 hover:text-slate-900')}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view === 'all' ? (
+        <Suspense fallback={<Loader2 className="h-6 w-6 animate-spin text-indigo-500" />}><AdminInvoices /></Suspense>
+      ) : (<>
 
       <section className="sh-card overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-4 sm:px-6">
@@ -186,6 +209,7 @@ export default function Invoices() {
       </section>
 
       <div className="mt-6 sm:mt-8"><BillingCard onSaved={load} /></div>
+      </>)}
     </PageWrapper>
   );
 }

@@ -740,6 +740,23 @@ const resolvePermalinks = async (account, result) => {
   return { url: null, pages: result.pages || [] };
 };
 
+// 🆕 Facebook/Instagram/YouTube said the saved sign-in no longer works (error 190 / "session has been
+// invalidated" / "refresh token" rejected). No refresh can fix that: the user must reconnect.
+// We mark the account so the Accounts page shows "Reconnect needed" (cleared by reconnecting).
+const SIGNED_OUT_RE = /error validating access token|session has been invalidated|session has expired|has not authorized application|user has logged out|code"?:\s*190|invalid_grant|rejected the refresh token|sign-in expired/i;
+const markSignedOut = async (account, message = '') => {
+  if (!account?.id || !SIGNED_OUT_RE.test(String(message))) return;
+  try {
+    const SocialAccount = require('../models/SocialAccount');
+    const name = String(account.platform || '').replace(/^./, (c) => c.toUpperCase());
+    await SocialAccount.updateOne({ id: account.id }, { $set: {
+      'insights.status': 'needs_permission',
+      'insights.message': `${name} signed this account out (password change, security check or removed access). Reconnect it on the Accounts page.`,
+      'insights.syncedAt': new Date(),
+    } });
+  } catch (e) { logger.error('Could not mark account as signed out', e.message); }
+};
+
 const publishPostToPlatforms = async (post, accounts) => {
   const platformResults = [];
 
@@ -758,6 +775,7 @@ const publishPostToPlatforms = async (post, accounts) => {
       });
     } catch (error) {
       logger.error(`❌ Failed to publish to ${account.platform}`, error.message);
+      await markSignedOut(account, error.message); // 🆕 flag "Reconnect needed" on the Accounts page
       platformResults.push({
         platform:  account.platform,
         accountId: account.accountId,

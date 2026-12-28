@@ -364,3 +364,107 @@ export const StudioCta = () => (
 );
 
 
+
+// ── One click → many channels (animated demo) ────────────────────────────────
+const CHANNELS = [
+  ['facebook', 'Brew & Co Café', 'Facebook Page'],
+  ['facebook', 'Urban Threads', 'Facebook Page'],
+  ['instagram', '@brewandco', 'Instagram'],
+  ['instagram', '@urbanthreads', 'Instagram'],
+  ['instagram', '@pixeltechnews', 'Instagram'],
+  ['youtube', 'Brew & Co TV', 'YouTube channel'],
+  ['snapchat', 'brewandco', 'Snapchat'],
+];
+
+export const ChannelPicker = () => {
+  const reduce = useReducedMotion();
+  const ref = useRef(null);
+  const [step, setStep] = useState(reduce ? CHANNELS.length + 2 : 0); // 0..7 ticks, 8 = clicked, 9 = done
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !('IntersectionObserver' in window)) { setInView(true); return undefined; }
+    const io = new IntersectionObserver(([e]) => setInView(e.isIntersecting), { threshold: 0.4 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (reduce || !inView) return undefined;
+    const wait = step < CHANNELS.length ? 450 : step === CHANNELS.length ? 900 : step === CHANNELS.length + 1 ? 1100 : 3200;
+    const t = setTimeout(() => setStep((s) => (s >= CHANNELS.length + 2 ? 0 : s + 1)), wait);
+    return () => clearTimeout(t);
+  }, [step, inView, reduce]);
+
+  const ticked = Math.min(step, CHANNELS.length);
+  const clicked = step >= CHANNELS.length + 1;
+  const done = step >= CHANNELS.length + 2;
+
+  return (
+    <div ref={ref} className="mk-frame">
+      <div className="mk-frame__bar" aria-hidden="true"><i /><i /><i /><span className="ml-3 text-[11px] text-slate-400">Destinations</span></div>
+      <div className="p-4 sm:p-5">
+        <ul className="space-y-2">
+          {CHANNELS.map(([p, name, kind], i) => {
+            const on = i < ticked;
+            return (
+              <li key={name} className={`flex items-center gap-3 rounded-xl border p-2.5 transition-colors duration-300 ${on ? 'border-indigo-300 bg-indigo-50/60' : 'border-slate-200 bg-white'}`}>
+                <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 transition-colors ${on ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-300'}`} aria-hidden="true">{on && <Check className="h-3.5 w-3.5" />}</span>
+                <PlatformIcon platform={p} size="sm" showBackground />
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{name}</span><span className="text-xs text-slate-500">{kind}</span></span>
+                {done && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: i * 0.08, type: 'spring', stiffness: 320 }} className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">Published</motion.span>}
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-slate-700" aria-live="polite">{ticked} channel{ticked === 1 ? '' : 's'} selected</p>
+          <span className={`inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-bold text-white sh-btn-gradient transition-transform ${clicked && !done ? 'scale-95' : ''} ${ticked === CHANNELS.length && !clicked ? 'mk-pulse-btn' : ''}`}>
+            {done ? <><Check className="h-4 w-4" />{CHANNELS.length} posts out · 1 click</> : 'Publish now'}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── Screen gallery ───────────────────────────────────────────────────────────
+const SCREENS = [
+  ['create', 'Create post', 'Trending topics and AI suggestions for title, caption and hashtags.'],
+  ['media', 'AI media', 'Upload, or generate a photo or video with AI in the right shape.'],
+  ['publish', 'Destinations', 'Tick every page and channel, then publish now or schedule.'],
+  ['agent', 'AI Agent', 'Ask in one sentence; get a ready post to approve.'],
+  ['scheduler', 'Scheduler', 'The whole month on one calendar, publishing on its own.'],
+  ['posts', 'Posts', 'Every post with its audit log and live links.'],
+  ['inbox', 'Inbox', 'Comments from Facebook, Instagram and YouTube in one place.'],
+  ['analytics', 'Analytics', 'Followers, reach and engagement over 7, 30 or 90 days.'],
+  ['accounts', 'Accounts', 'All your pages, profiles and channels together.'],
+  ['dashboard', 'Dashboard', 'Your posts, AI assistant and suggestions at a glance.'],
+];
+
+export const ScreenGallery = () => {
+  const [i, setI] = useState(0);
+  const [name, label, text] = SCREENS[i];
+  return (
+    <div>
+      <div role="tablist" aria-label="Product screens" className="mb-6 flex flex-wrap justify-center gap-2">
+        {SCREENS.map(([n, l], k) => (
+          <button key={n} type="button" role="tab" aria-selected={k === i} onClick={() => setI(k)}
+            className={`h-10 rounded-full px-4 text-sm font-semibold transition-colors ${k === i ? 'sh-btn-gradient text-white shadow' : 'border border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-700'}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+      <AnimatePresence mode="wait">
+        <motion.figure key={name} role="tabpanel" aria-label={label} initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }} className="mx-auto max-w-5xl">
+          <div className="mk-frame">
+            <div className="mk-frame__bar" aria-hidden="true"><i /><i /><i /><span className="ml-3 text-[11px] text-slate-400">socialjug.com</span></div>
+            <img src={`/marketing/${name}-1600.webp`} srcSet={`/marketing/${name}-800.webp 800w, /marketing/${name}-1600.webp 1600w`} sizes="(min-width: 1024px) 1024px, 100vw" alt={`${label}: ${text}`} loading="lazy" decoding="async" />
+          </div>
+          <figcaption className="mt-4 text-center text-slate-600"><b className="text-slate-900">{label}.</b> {text}</figcaption>
+        </motion.figure>
+      </AnimatePresence>
+    </div>
+  );
+};

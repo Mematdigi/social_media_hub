@@ -1,14 +1,20 @@
 import React from 'react';
-import { CalendarHeart, ImagePlus, KeyRound, Trash2, TrendingUp, Youtube } from 'lucide-react';
+import { AlertTriangle, CalendarHeart, ClipboardList, Images, KeyRound, Languages, Receipt, RefreshCw, Trash2, TrendingUp, Users, Youtube } from 'lucide-react';
 import { CtaBand, FeatureRow, Heading, Layout, useSeo } from './components';
 import { MODULES } from './content';
 import { BRAND } from './brand';
 
 const MORE = [
-  [TrendingUp, 'Trending topics', 'Browse what is trending on Google, YouTube and more, then turn a topic into a post.'],
-  [CalendarHeart, 'Festival and event ideas', 'Upcoming occasions with content ideas ready to use.'],
-  [ImagePlus, 'AI inside the composer', 'Suggest titles and captions, improve a draft, or generate media while writing.'],
-  [Youtube, 'YouTube thumbnails', 'Free thumbnail ideas. AI thumbnail generation on paid plans.'],
+  [TrendingUp, 'Trending topics', 'What is trending on Google, YouTube, Instagram and Facebook, next to your editor. Tap one to start a post.'],
+  [CalendarHeart, 'Festival and event ideas', 'Upcoming Indian festivals and occasions with post ideas ready to use.'],
+  [Languages, 'Hindi, English and Hinglish', 'AI writes in the language your audience reads, in the tone of your brand.'],
+  [Images, 'Carousels and multi-photo posts', 'Add several images: Instagram gets a carousel, Facebook a multi-photo post.'],
+  [Youtube, 'YouTube extras', 'Title, tags, category and privacy, with AI tag suggestions and thumbnail ideas.'],
+  [ClipboardList, 'Publishing audit log', 'Which page each post reached, when, who published it, and a link to the live post.'],
+  [RefreshCw, 'Sync and retry', 'Bring in posts published elsewhere, and retry a single failed channel.'],
+  [AlertTriangle, 'Reconnect alerts', 'If a platform signs an account out, its card says "Reconnect needed" with a one-click fix.'],
+  [Users, 'Many accounts, many logins', 'Pages and accounts from different Facebook logins stay connected side by side.'],
+  [Receipt, 'GST invoices', 'Every payment has an invoice with your business name, address and GSTIN.'],
   [KeyRound, 'Two-step verification', 'An emailed code confirms sign-in on new devices.'],
   [Trash2, 'Media clean-up', 'Choose how long uploaded files stay on the server after publishing.'],
 ];
@@ -21,8 +27,8 @@ export default function Features() {
       <section className="mk-glow pt-16 md:pt-24">
         <div className="mk-wrap max-w-3xl text-center">
           <span className="mk-tag">Features</span>
-          <h1 className="mk-h1 mt-5">Everything between an idea and its results</h1>
-          <p className="mk-lead mt-5">Organised the way you work: create, plan and publish, engage, measure and manage.</p>
+          <h1 className="mk-h1 mt-5">Everything between an idea and <span className="sh-text-grad">its results</span></h1>
+          <p className="mk-lead mt-5">Find a topic, let AI write and design the post, publish it to every platform and channel with one click, reply to comments and see what worked. Here is every part, in the order you use it.</p>
           <nav className="mt-8 flex flex-wrap justify-center gap-2" aria-label="Modules">
             {MODULES.map((m) => <a key={m.id} href={`#${m.id}`} className="sh-chip"><m.icon className="h-4 w-4" />{m.tag}</a>)}
           </nav>

@@ -119,3 +119,6 @@
 }
 @keyframes mk-pulse { 50% { box-shadow: 0 0 0 10px rgb(168 85 247 / 0), 0 12px 30px -8px rgb(76 29 149 / .6); transform: scale(1.04); } 0%, 100% { box-shadow: 0 0 0 0 rgb(168 85 247 / .45), 0 12px 30px -8px rgb(76 29 149 / .6); } }
 @media (prefers-reduced-motion: reduce) { .mk-hero-video__sound { animation: none; } }
+
+.mk-pulse-btn { animation: mk-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .mk-pulse-btn { animation: none; } }

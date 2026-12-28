@@ -224,7 +224,12 @@ export const PlatformCard = ({
       >
         <div className="flex items-start justify-between mb-4">
           <PlatformIcon platform={platform} size="lg" showBackground />
-          {connected ? (
+          {connected && account?.needsReconnect ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+              <AlertCircle className="w-3 h-3" />
+              Reconnect needed
+            </span>
+          ) : connected ? (
             <Badge variant="connected">
               <Check className="w-3 h-3 mr-1" />
               Connected
@@ -286,7 +291,17 @@ export const PlatformCard = ({
                 </div>
               )}
             </div>
-            
+
+            {/* 🆕 The platform signed this account out — posts to it fail until it is reconnected */}
+            {account.needsReconnect && (
+              <div className="mb-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
+                <p>{account.reconnectMessage || 'This account was signed out. Reconnect it to keep publishing.'}</p>
+                {oauthSupported && (
+                  <Button size="sm" className="mt-2 w-full" onClick={handleConnect}>Reconnect {config.name}</Button>
+                )}
+              </div>
+            )}
+
             <Button
               data-testid={`disconnect-${platform}`}
               variant="outline"

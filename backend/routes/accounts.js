@@ -48,6 +48,10 @@ const formatAccount = (acc) => ({
   isActive:       acc.isActive,
   followers:      acc.followers,
   connectedAt:    acc.connectedAt ? acc.connectedAt.toISOString() : new Date().toISOString(),
+  // 🆕 true when the platform signed this account out after it was connected (reconnecting clears it)
+  needsReconnect: acc.insights?.status === 'needs_permission'
+    && (!acc.connectedAt || !acc.insights?.syncedAt || new Date(acc.insights.syncedAt) >= new Date(acc.connectedAt)),
+  reconnectMessage: acc.insights?.status === 'needs_permission' ? (acc.insights?.message || '') : '',
   pages: (acc.pages || []).map(p => ({
     pageId:     p.pageId,
     pageName:   p.pageName,
