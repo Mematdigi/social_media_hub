@@ -57,10 +57,25 @@ const hmac = (secret, text) => crypto.createHmac('sha256', secret).update(text).
 // What the customer pays for a plan (in paise), with GST on top if you set it in Admin
 const amountFor = (price, gstPercent) => Math.round(Number(price) * (1 + (Number(gstPercent) || 0) / 100) * 100);
 
+// ── ₹1 test plan: a REAL Razorpay payment of ₹1 to check the whole flow ──────
+// Shown only to admins and to emails in RUPEE_TEST_EMAILS (comma-separated, .env).
+// Money really moves (₹1 + GST if you add GST), credits are added and a normal invoice is made.
+// Refund it from the Razorpay dashboard if you like.
+const RUPEE_TEST_PACK = {
+  id: 'rupee_test', name: '₹1 payment test', price: 1, period: 'once', kind: 'topup', highlight: false,
+  credits: { post: 1, image: 0, video: 0 },
+  features: ['Real Razorpay payment of ₹1', 'Adds 1 AI post credit', 'Creates a real invoice'],
+};
+const rupeeTestEmails = () => String(process.env.RUPEE_TEST_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
+const canRupeeTest = (user) => Boolean(user) && isEnabled()
+  && (credits.isAdmin(user) || rupeeTestEmails().includes(String(user.email || '').toLowerCase()));
+const getRupeeTestPack = (user) => (canRupeeTest(user) ? RUPEE_TEST_PACK : null);
+
 // ── 1. Create an order ───────────────────────────────────────────────────────
 const createOrder = async (user, packId) => {
   if (!isEnabled()) throw fail('Online payment is not set up yet. Please contact us.', 503);
-  const pack = await credits.findPack(String(packId || ''));
+  if (String(packId) === RUPEE_TEST_PACK.id) await credits.loadAdmins();
+  const pack = String(packId) === RUPEE_TEST_PACK.id ? getRupeeTestPack(user) : await credits.findPack(String(packId || ''));
   if (!pack) throw fail('That plan does not exist any more. Refresh the page.');
   if (!pack.price || pack.price < 1) throw fail('This plan has no price set.');
 
@@ -247,4 +262,4 @@ const getPublicConfig = (user = null) => ({
   dummyOnly: dummyForEveryone(),
 });
 
-module.exports = { isEnabled, getPublicConfig, amountFor, createOrder, verifyCheckout, handleWebhook, createDummyOrder, completeDummy };
+module.exports = { isEnabled, getPublicConfig, getRupeeTestPack, RUPEE_TEST_PACK, amountFor, createOrder, verifyCheckout, handleWebhook, createDummyOrder, completeDummy };

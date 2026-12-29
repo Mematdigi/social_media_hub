@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Eye, EyeOff, Sparkles } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Home, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -68,12 +68,12 @@ export default function Register() {
         <div className="absolute inset-0 bg-gradient-to-br from-indigo-700/35 via-purple-600/10 to-pink-500/25" />
         <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-[#1e1240]/85 via-[#2a1657]/40 to-transparent" />
         <div className="relative z-10 flex flex-col justify-between w-full p-10 xl:p-14">
-          <div className="inline-flex items-center gap-2.5 self-start h-11 pl-1.5 pr-4 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25">
+          <Link to="/" aria-label="SocialJug home page" className="inline-flex items-center gap-2.5 self-start h-11 pl-1.5 pr-4 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 transition-colors hover:bg-white/25">
             <div className="sh-logo-mark !w-8 !h-8 !rounded-[0.625rem]">
               <Sparkles />
             </div>
             <span className="font-heading font-semibold text-white tracking-tight">SocialJug</span>
-          </div>
+          </Link>
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -90,8 +90,19 @@ export default function Register() {
       </div>
  
       {/* Right side - Form */}
-      <div className="relative flex-1 flex items-center justify-center px-5 py-10 sm:p-10 overflow-hidden">
+      <div className="relative flex-1 flex items-center justify-center px-5 pt-20 pb-10 sm:p-10 sm:pt-24 overflow-hidden">
         <span className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full [background:radial-gradient(closest-side,rgb(192 132 252/0.32),transparent)]" />
+        {/* Back to the website */}
+        <div className="absolute left-4 top-4 z-20 flex items-center gap-2 sm:left-6 sm:top-6">
+          <button type="button" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))} aria-label="Go back"
+            className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white/90 text-slate-600 shadow-sm transition-colors hover:border-indigo-300 hover:text-indigo-700">
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <Link to="/" aria-label="Home page"
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white/90 px-3.5 text-sm font-semibold text-slate-700 shadow-sm transition-colors hover:border-indigo-300 hover:text-indigo-700">
+            <Home className="h-4 w-4" /> Home
+          </Link>
+        </div>
         <span className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full [background:radial-gradient(closest-side,rgb(244 114 182/0.24),transparent)]" />
         <motion.div
           initial={{ opacity: 0, y: 20 }}
