@@ -32,9 +32,9 @@ const DEFAULT_SELLER = {
   gstin:     process.env.INVOICE_GSTIN || '07AAMCM3850H1ZA',
   pan:       process.env.INVOICE_PAN || 'AAMCM3850H',       // characters 3–12 of the GSTIN
   cin:       '',
-  email:     process.env.INVOICE_EMAIL || 'hello@mematdigi.com',
+  email:     process.env.INVOICE_EMAIL || 'support@socialjug.com',
   phone:     '',
-  website:   'media.mematdigi.com',
+  website:   process.env.INVOICE_WEBSITE || 'socialjug.com',
   sac:       '',          // SAC code for your service — ask your CA
   gstRate:   18,          // used when prices INCLUDE GST
   prefix:    'SJ',        // invoice number prefix
@@ -241,6 +241,7 @@ const renderHtml = (p, seller) => {
 
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)} ${esc(p.invoiceNo)}</title>
 <style>
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 @page{size:A4;margin:14mm}
 *{box-sizing:border-box}
 body{margin:0;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;color:#1F1B2E;font-size:12.5px;line-height:1.5;background:#fff}
