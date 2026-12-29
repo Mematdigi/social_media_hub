@@ -172,9 +172,6 @@ const METHODS = [
 const DummyCheckout = ({ order, onResult, onClose }) => {
   const [method, setMethod] = useState('upi');
   const [busy, setBusy] = useState(null);
-  const [checkout, setCheckout] = useState(null); // 🆕 { pack, test } — billing details + price before paying
-  const [receipt, setReceipt] = useState(null);   // 🆕 invoice shown right after paying
-  const closeCheckout = useCallback(() => setCheckout(null), []);
   const finish = async (outcome) => {
     setBusy(outcome);
     await onResult(outcome, method);
@@ -294,6 +291,9 @@ const Credits = () => {
   const [history, setHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
   const [busy, setBusy] = useState(null);
+  const [checkout, setCheckout] = useState(null); // 🆕 { pack, test } — billing details + price before paying
+  const [receipt, setReceipt] = useState(null);   // 🆕 invoice shown right after paying
+  const closeCheckout = useCallback(() => setCheckout(null), []);
 
   const load = useCallback(async () => {
     try {

@@ -76,8 +76,8 @@ backend/
     credits.js
     inbox.js
     instagramDirect.js
-    invoices.js
     metaAccess.js
+    payments copy.js
     payments.js
     posts.js
     public.js
@@ -213,6 +213,8 @@ frontend/
         RouteFallback.jsx
       composer/
         SchedulePicker.jsx
+      credits/
+        CheckoutDialog.jsx
       dashboard/
         AIAssistant.jsx
         TrendingDashboard.jsx
@@ -517,140 +519,106 @@ router.get('/status', authMiddleware, (req, res) => {
 module.exports = router;
 </file>
 
-<file path="backend/routes/invoices.js">
-// routes/invoices.js — invoices for website payments
+<file path="backend/routes/payments copy.js">
+// routes/payments.js — Razorpay on the website
 // ─────────────────────────────────────────────────────────────────────────────
-// Everyone (signed in):
-//   GET  /api/invoices                 → my invoices (paid payments)
-//   GET  /api/invoices/billing         → my billing details (name, address, GSTIN)
-//   PUT  /api/invoices/billing         → save them
-//   GET  /api/invoices/:id/html        → the invoice as a printable page (mine, or any for admins)
-//   GET  /api/invoices/:id/pdf         → the invoice as a PDF (501 if the server can't make PDFs)
-// Admins only:
-//   GET  /api/invoices/admin/all?search=&from=&to=&test=  → every user's invoices + totals
-//   GET  /api/invoices/admin/seller    → your company details printed on invoices
-//   PUT  /api/invoices/admin/seller    → save them
-//   PUT  /api/invoices/admin/:id/bill-to → correct the customer's details on one invoice
+// POST /api/payments/order   → { planId }  creates a Razorpay order for a plan / top-up
+// POST /api/payments/verify  → { razorpay_order_id, razorpay_payment_id, razorpay_signature }
+// GET  /api/payments         → my payments
+// POST /api/payments/webhook → Razorpay server → us (mounted in server.js with a raw body)
+// POST /api/payments/dummy/order    → { planId }  🆕 test payment (no money)
+// POST /api/payments/dummy/complete → { orderId, outcome: 'success' | 'failed', method }
 // ─────────────────────────────────────────────────────────────────────────────
 const express        = require('express');
 const authMiddleware = require('../middleware/auth');
-const adminOnly      = require('../middleware/adminOnly');
-const { isAdmin, loadAdmins } = require('../services/creditService');
-const invoices       = require('../services/invoiceService');
+const razorpay       = require('../services/razorpayService');
+const credits        = require('../services/creditService');
 const Payment        = require('../models/Payment');
 const logger         = require('../utils/logger');
 
 const router = express.Router();
-router.use(authMiddleware);
 
 const sendError = (res, error, fallback) => {
   const status = error.status || 500;
   if (status >= 500) logger.error(fallback, error.message);
-  res.status(status).json({ detail: error.message || fallback });
+  res.status(status).json({ detail: error.message || fallback, ...(error.code ? { code: error.code } : {}) });
 };
 
-const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A few orders per minute is plenty — stops someone spamming Razorpay orders
+const recent = new Map();
+const tooMany = (userId) => {
+  const now = Date.now();
+  const list = (recent.get(userId) || []).filter(t => now - t < 60 * 1000);
+  list.push(now);
+  recent.set(userId, list);
+  return list.length > 5;
+};
 
-// ── Mine ─────────────────────────────────────────────────────────────────────
-router.get('/', async (req, res) => {
+router.post('/order', authMiddleware, async (req, res) => {
   try {
-    const seller = await invoices.getSeller();
-    const paid = await Payment.find({ userId: req.user.id, status: 'paid' }).sort({ paidAt: -1 }).limit(200).lean();
-    const list = [];
-    for (const p of paid) list.push(invoices.summary(await invoices.ensureInvoice(p), seller));
+    if (tooMany(req.user.id)) return res.status(429).json({ detail: 'Too many attempts. Wait a minute and try again.' });
+    res.json(await razorpay.createOrder(req.user, req.body?.planId));
+  } catch (error) {
+    sendError(res, error, 'Could not start the payment');
+  }
+});
+
+// 🆕 Price, GST split and total for a plan, shown before paying
+router.post('/quote', authMiddleware, async (req, res) => {
+  try {
+    res.json(await razorpay.quote(req.user, req.body?.planId, req.body?.state));
+  } catch (error) {
+    sendError(res, error, 'Could not get the price');
+  }
+});
+
+router.post('/verify', authMiddleware, async (req, res) => {
+  try {
+    const { payment, alreadyDone, invoice } = await razorpay.verifyCheckout(req.user, req.body || {});
+    const wallet = await credits.getWallet(req.user.id);
+    res.json({
+      ok: true,
+      alreadyDone,
+      packName: payment?.packName,
+      paymentId: payment?.razorpayPaymentId || null,
+      invoice, // { id, invoiceNo, invoiceDate, amount } — shown straight away
+
+      ...credits.formatWallet(wallet, req.user),
+    });
+  } catch (error) {
+    sendError(res, error, 'Could not verify the payment');
+  }
+});
+
+// 🆕 Dummy (test) payments
+router.post('/dummy/order', authMiddleware, async (req, res) => {
+  try {
+    await credits.loadAdmins();
+    if (tooMany(req.user.id)) return res.status(429).json({ detail: 'Too many attempts. Wait a minute and try again.' });
+    res.json(await razorpay.createDummyOrder(req.user, req.body?.planId));
+  } catch (error) {
+    sendError(res, error, 'Could not start the test payment');
+  }
+});
+
+router.post('/dummy/complete', authMiddleware, async (req, res) => {
+  try {
+    await credits.loadAdmins();
+    const { payment, alreadyDone, invoice } = await razorpay.completeDummy(req.user, req.body || {});
+    const wallet = await credits.getWallet(req.user.id);
+    res.json({ ok: true, test: true, alreadyDone, packName: payment?.packName, paymentId: payment?.razorpayPaymentId || null, invoice, ...credits.formatWallet(wallet, req.user) });
+  } catch (error) {
+    sendError(res, error, 'Test payment failed');
+  }
+});
+
+router.get('/', authMiddleware, async (req, res) => {
+  try {
+    const list = await Payment.find({ userId: req.user.id, status: { $ne: 'created' } })
+      .sort({ createdAt: -1 }).limit(50).select('-_id -__v -userId').lean();
     res.json(list);
   } catch (error) {
-    sendError(res, error, 'Could not load invoices');
-  }
-});
-
-router.get('/billing', async (req, res) => {
-  try { res.json(await invoices.getBilling(req.user.id)); } catch (error) { sendError(res, error, 'Could not load billing details'); }
-});
-
-router.put('/billing', async (req, res) => {
-  try { res.json(await invoices.saveBilling(req.user.id, req.body || {})); } catch (error) { sendError(res, error, 'Could not save billing details'); }
-});
-
-// ── Admin ────────────────────────────────────────────────────────────────────
-router.get('/admin/all', adminOnly, async (req, res) => {
-  try {
-    const seller = await invoices.getSeller();
-    const filter = { status: 'paid' };
-    const test = String(req.query.test || 'exclude');
-    if (test === 'exclude') filter.gateway = { $ne: 'dummy' };
-    if (test === 'only') filter.gateway = 'dummy';
-    const from = req.query.from ? new Date(req.query.from) : null;
-    const to = req.query.to ? new Date(`${req.query.to}T23:59:59.999+05:30`) : null;
-    if (from || to) filter.paidAt = { ...(from && !isNaN(from) ? { $gte: from } : {}), ...(to && !isNaN(to) ? { $lte: to } : {}) };
-    const search = String(req.query.search || '').trim().slice(0, 80);
-    if (search) {
-      const re = new RegExp(escapeRegex(search), 'i');
-      filter.$or = [{ userEmail: re }, { userName: re }, { invoiceNo: re }, { packName: re }, { 'billTo.name': re }, { 'billTo.company': re }, { 'billTo.gstin': re }];
-    }
-    const paid = await Payment.find(filter).sort({ paidAt: -1 }).limit(500).lean();
-    const list = [];
-    for (const p of paid) list.push(invoices.summary(await invoices.ensureInvoice(p), seller));
-    const totals = list.filter((i) => !i.test).reduce((t, i) => ({ count: t.count + 1, total: t.total + i.total, taxable: t.taxable + i.taxable, tax: t.tax + i.tax }), { count: 0, total: 0, taxable: 0, tax: 0 });
-    for (const k of ['total', 'taxable', 'tax']) totals[k] = Math.round(totals[k] * 100) / 100;
-    res.json({ invoices: list, totals });
-  } catch (error) {
-    sendError(res, error, 'Could not load invoices');
-  }
-});
-
-router.get('/admin/seller', adminOnly, async (req, res) => {
-  try { res.json(await invoices.getSeller()); } catch (error) { sendError(res, error, 'Could not load company details'); }
-});
-
-router.put('/admin/seller', adminOnly, async (req, res) => {
-  try { res.json(await invoices.saveSeller(req.body || {}, req.user.id)); } catch (error) { sendError(res, error, 'Could not save company details'); }
-});
-
-router.put('/admin/:id/bill-to', adminOnly, async (req, res) => {
-  try {
-    const seller = await invoices.getSeller();
-    res.json(invoices.summary(await invoices.setBillTo(req.params.id, req.body || {}), seller));
-  } catch (error) {
-    sendError(res, error, 'Could not update the invoice');
-  }
-});
-
-// ── One invoice (owner or admin) ─────────────────────────────────────────────
-const loadInvoice = async (req) => {
-  const p = await Payment.findOne({ id: req.params.id, status: 'paid' }).lean();
-  if (!p) throw Object.assign(new Error('Invoice not found'), { status: 404 });
-  if (p.userId !== req.user.id) {
-    await loadAdmins().catch(() => {});
-    if (!isAdmin(req.user)) throw Object.assign(new Error('Invoice not found'), { status: 404 });
-  }
-  const seller = await invoices.getSeller();
-  const payment = await invoices.ensureInvoice(p);
-  return { payment, seller, html: invoices.renderHtml(payment, seller) };
-};
-
-const fileName = (no) => `Invoice-${String(no || 'SocialJug').replace(/[^A-Za-z0-9-]+/g, '-')}`;
-
-router.get('/:id/html', async (req, res) => {
-  try {
-    const { html } = await loadInvoice(req);
-    res.set('Content-Type', 'text/html; charset=utf-8').send(html);
-  } catch (error) {
-    sendError(res, error, 'Could not open the invoice');
-  }
-});
-
-router.get('/:id/pdf', async (req, res) => {
-  try {
-    const { payment, html } = await loadInvoice(req);
-    const pdf = await invoices.renderPdf(html);
-    if (!pdf) return res.status(501).json({ detail: 'PDF is not available on this server. Use Print → Save as PDF.' });
-    res.set({
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${fileName(payment.invoiceNo)}.pdf"`,
-    }).send(Buffer.from(pdf));
-  } catch (error) {
-    sendError(res, error, 'Could not create the PDF');
+    sendError(res, error, 'Could not load payments');
   }
 });
 
@@ -842,362 +810,6 @@ router.post('/disconnect', authMiddleware, async (req, res) => {
 });
 
 module.exports = router;
-</file>
-
-<file path="backend/services/invoiceService.js">
-// services/invoiceService.js — invoices for website payments (Razorpay + test payments)
-// ─────────────────────────────────────────────────────────────────────────────
-// • Every PAID payment gets one invoice number, in order, per financial year (Apr–Mar):
-//     SJ/2026-27/0001, SJ/2026-27/0002 …   (test payments: TEST/2026-27/0001 …)
-// • Seller details (your company name, address, GSTIN…) are edited on Admin → Invoices.
-// • The customer's billing details (name, address, GSTIN) are edited on the Invoices page
-//   and frozen onto the invoice the first time it is shown with an address.
-// • GST:
-//     – Plans set to "add GST on top" (gstPercent > 0) show that GST as charged.
-//     – Plans set to "price includes GST" (gstPercent = 0) show the GST inside the price,
-//       using the seller's GST rate (default 18%) — only when the seller has a GSTIN.
-//     – Same state as the seller → CGST + SGST (half each). Other state → IGST.
-// ─────────────────────────────────────────────────────────────────────────────
-const AppSetting = require('../models/AppSetting');
-const Payment    = require('../models/Payment');
-const User       = require('../models/User');
-const logger     = require('../utils/logger');
-
-const SELLER_KEY = 'invoiceSeller';
-
-// Defaults from Memat Digi's GST registration certificate (Form GST REG-06, 20/05/2026).
-// Admin → Invoices can change any of these; .env values (INVOICE_*) override them too.
-const DEFAULT_SELLER = {
-  brand:     'SocialJug',
-  legalName: process.env.INVOICE_LEGAL_NAME || 'MEMAT DIGI PRIVATE LIMITED',
-  address1:  process.env.INVOICE_ADDRESS1 || 'First Floor, Back Side Portion, GI-34, Tofeie Factory',
-  address2:  process.env.INVOICE_ADDRESS2 || 'Lawrence Road, Lawrence Road Industrial Area',
-  city:      process.env.INVOICE_CITY || 'New Delhi',
-  state:     process.env.INVOICE_STATE || 'Delhi',
-  pincode:   process.env.INVOICE_PINCODE || '110035',
-  country:   'India',
-  gstin:     process.env.INVOICE_GSTIN || '07AAMCM3850H1ZA',
-  pan:       process.env.INVOICE_PAN || 'AAMCM3850H',       // characters 3–12 of the GSTIN
-  cin:       '',
-  email:     process.env.INVOICE_EMAIL || 'hello@mematdigi.com',
-  phone:     '',
-  website:   'media.mematdigi.com',
-  sac:       '',          // SAC code for your service — ask your CA
-  gstRate:   18,          // used when prices INCLUDE GST
-  prefix:    'SJ',        // invoice number prefix
-  note:      'This is a computer-generated invoice and does not need a signature.',
-};
-
-const TEXT_FIELDS = ['brand', 'legalName', 'address1', 'address2', 'city', 'state', 'pincode', 'country', 'gstin', 'pan', 'cin', 'email', 'phone', 'website', 'sac', 'prefix', 'note'];
-const BILLING_FIELDS = ['name', 'company', 'gstin', 'address1', 'address2', 'city', 'state', 'pincode', 'country', 'phone'];
-
-const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-
-const fail = (message, status = 400) => Object.assign(new Error(message), { status });
-const clean = (v, max = 160) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
-
-// ── Seller (your company) ────────────────────────────────────────────────────
-const getSeller = async () => {
-  const row = await AppSetting.findOne({ key: SELLER_KEY }).lean();
-  return { ...DEFAULT_SELLER, ...(row?.value || {}) };
-};
-
-const saveSeller = async (input = {}, userId = null) => {
-  const value = {};
-  for (const f of TEXT_FIELDS) value[f] = clean(input[f], f === 'note' ? 400 : 160);
-  value.brand = value.brand || DEFAULT_SELLER.brand;
-  value.legalName = value.legalName || DEFAULT_SELLER.legalName;
-  value.gstin = value.gstin.toUpperCase();
-  value.pan = value.pan.toUpperCase();
-  value.prefix = (value.prefix || 'SJ').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10) || 'SJ';
-  if (value.gstin && !GSTIN_RE.test(value.gstin)) throw fail('The GSTIN does not look right (15 characters, e.g. 23ABCDE1234F1Z5).');
-  const rate = Number(input.gstRate);
-  value.gstRate = Number.isFinite(rate) ? Math.min(28, Math.max(0, rate)) : 18;
-  await AppSetting.findOneAndUpdate(
-    { key: SELLER_KEY },
-    { $set: { value, updatedBy: userId, updatedAt: new Date() } },
-    { upsert: true }
-  );
-  return getSeller();
-};
-
-// ── Customer billing details ─────────────────────────────────────────────────
-const cleanBilling = (input = {}) => {
-  const b = {};
-  for (const f of BILLING_FIELDS) b[f] = clean(input[f]);
-  b.gstin = b.gstin.toUpperCase();
-  b.country = b.country || 'India';
-  if (b.gstin && !GSTIN_RE.test(b.gstin)) throw fail('The GSTIN does not look right (15 characters, e.g. 23ABCDE1234F1Z5).');
-  if (b.pincode && b.country.toLowerCase() === 'india' && !/^[1-9][0-9]{5}$/.test(b.pincode)) throw fail('The PIN code should be 6 digits.');
-  if (b.phone && !/^[+0-9 ()-]{7,20}$/.test(b.phone)) throw fail('The phone number does not look right.');
-  return b;
-};
-
-const hasAddress = (b) => Boolean(b && b.name && b.address1 && b.city && b.state);
-
-const getBilling = async (userId) => {
-  const user = await User.findOne({ id: userId }).select('id name email billing').lean();
-  if (!user) throw fail('User not found', 404);
-  const b = user.billing || {};
-  return { name: b.name || user.name || '', email: user.email, ...Object.fromEntries(BILLING_FIELDS.filter(f => f !== 'name').map(f => [f, b[f] || (f === 'country' ? 'India' : '')])), complete: hasAddress({ ...b, name: b.name || user.name }) };
-};
-
-const saveBilling = async (userId, input) => {
-  const billing = { ...cleanBilling(input), updatedAt: new Date() };
-  if (!billing.name) throw fail('Please enter the name for the invoice.');
-  await User.updateOne({ id: userId }, { $set: { billing } });
-  return getBilling(userId);
-};
-
-// ── Numbers ──────────────────────────────────────────────────────────────────
-// Indian financial year in IST: 1 Apr 2026 – 31 Mar 2027 → "2026-27"
-const financialYear = (date) => {
-  const ist = new Date(new Date(date).getTime() + 330 * 60 * 1000);
-  const y = ist.getUTCFullYear();
-  const start = ist.getUTCMonth() >= 3 ? y : y - 1;
-  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
-};
-
-const nextNumber = async (prefix, fy) => {
-  const key = `invoiceCounter:${prefix}:${fy}`;
-  const row = await AppSetting.findOneAndUpdate(
-    { key },
-    { $inc: { value: 1 }, $set: { updatedAt: new Date() } },
-    { upsert: true, new: true }
-  );
-  return `${prefix}/${fy}/${String(row.value).padStart(4, '0')}`;
-};
-
-const billToFrom = (user) => {
-  const b = user?.billing || {};
-  return {
-    name: b.name || user?.name || '', email: user?.email || '',
-    ...Object.fromEntries(BILLING_FIELDS.filter(f => f !== 'name').map(f => [f, b[f] || ''])),
-  };
-};
-
-// Give a paid payment its invoice number (once). Safe to call many times.
-const ensureInvoice = async (payment) => {
-  if (!payment || payment.status !== 'paid') return payment;
-  let p = payment;
-  if (!p.invoiceNo) {
-    const seller = await getSeller();
-    const prefix = p.gateway === 'dummy' ? 'TEST' : seller.prefix || 'SJ';
-    const date = p.paidAt || p.createdAt || new Date();
-    const invoiceNo = await nextNumber(prefix, financialYear(date));
-    const updated = await Payment.findOneAndUpdate(
-      { id: p.id, invoiceNo: { $exists: false } },
-      { $set: { invoiceNo, invoiceDate: date } },
-      { new: true }
-    ).lean();
-    p = updated || await Payment.findOne({ id: p.id }).lean(); // someone else numbered it first
-    if (updated) logger.info('🧾', `Invoice ${invoiceNo} for ${p.userEmail}`);
-  }
-  // Freeze the customer's details on the invoice once they have an address
-  if (!hasAddress(p.billTo)) {
-    const user = await User.findOne({ id: p.userId }).select('id name email billing').lean();
-    const live = billToFrom(user || { name: p.userName, email: p.userEmail });
-    if (hasAddress(live)) {
-      await Payment.updateOne({ id: p.id }, { $set: { billTo: live } });
-      p = { ...p, billTo: live };
-    } else {
-      p = { ...p, billTo: live }; // shown, not frozen yet
-    }
-  }
-  return p;
-};
-
-// Admin correction of the customer's details on one invoice
-const setBillTo = async (paymentId, input) => {
-  const p = await Payment.findOne({ id: paymentId, status: 'paid' }).lean();
-  if (!p) throw fail('Invoice not found', 404);
-  const billTo = { ...cleanBilling(input), email: clean(input.email || p.billTo?.email || p.userEmail) };
-  if (!billTo.name) throw fail('Please enter the name for the invoice.');
-  await Payment.updateOne({ id: paymentId }, { $set: { billTo } });
-  return ensureInvoice({ ...p, billTo });
-};
-
-// ── Amounts ──────────────────────────────────────────────────────────────────
-const sameState = (a, b) => clean(a).toLowerCase().replace(/[^a-z]/g, '') === clean(b).toLowerCase().replace(/[^a-z]/g, '');
-
-const compute = (p, seller) => {
-  const total = Number(p.amount) || 0;               // paise
-  let rate = 0;
-  let taxable = total;
-  let gstShown = false;
-  if (Number(p.gstPercent) > 0) {                    // GST added on top at checkout
-    rate = Number(p.gstPercent);
-    taxable = Math.round(Number(p.price) * 100);
-    gstShown = true;
-  } else if (seller.gstin && Number(seller.gstRate) > 0) { // price includes GST
-    rate = Number(seller.gstRate);
-    taxable = Math.round(total / (1 + rate / 100));
-    gstShown = true;
-  }
-  const tax = total - taxable;
-  const buyerState = p.billTo?.state || seller.state;   // no state given → treated as the seller's state
-  const intra = !seller.state || sameState(buyerState, seller.state);
-  const cgst = intra ? Math.floor(tax / 2) : 0;
-  const sgst = intra ? tax - cgst : 0;
-  const igst = intra ? 0 : tax;
-  return { total, taxable, tax, rate, cgst, sgst, igst, intra, gstShown, placeOfSupply: buyerState || '' };
-};
-
-// ── Amount in words (Indian numbering) ───────────────────────────────────────
-const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-const two = (n) => (n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ''}`);
-const three = (n) => [n >= 100 ? `${ONES[Math.floor(n / 100)]} Hundred` : '', two(n % 100)].filter(Boolean).join(' ');
-const inWords = (paise) => {
-  const rupees = Math.floor(paise / 100);
-  const p = paise % 100;
-  const parts = [];
-  let n = rupees;
-  const crore = Math.floor(n / 1e7); n %= 1e7;
-  const lakh = Math.floor(n / 1e5); n %= 1e5;
-  const thousand = Math.floor(n / 1e3); n %= 1e3;
-  if (crore) parts.push(`${three(crore)} Crore`);
-  if (lakh) parts.push(`${two(lakh)} Lakh`);
-  if (thousand) parts.push(`${two(thousand)} Thousand`);
-  if (n) parts.push(three(n));
-  const words = parts.join(' ') || 'Zero';
-  return `Rupees ${words}${p ? ` and ${two(p)} Paise` : ''} Only`;
-};
-
-// ── HTML (used for viewing, printing and the PDF) ────────────────────────────
-const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtDate = (d) => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
-const lines = (...parts) => parts.filter((x) => clean(x)).map(esc).join('<br>');
-
-const creditText = (c = {}) => [c.post ? `${c.post} AI posts` : '', c.image ? `${c.image} AI images` : '', c.video ? `${c.video} AI videos` : ''].filter(Boolean).join(', ');
-
-const renderHtml = (p, seller) => {
-  const t = compute(p, seller);
-  const b = p.billTo || {};
-  const test = p.gateway === 'dummy';
-  const title = test ? 'Test invoice' : t.gstShown && seller.gstin ? 'Tax Invoice' : 'Invoice';
-  const desc = `${p.packName || 'SocialJug plan'}${p.packKind === 'topup' ? ' (top-up)' : ' (monthly plan)'}`;
-  const credits = creditText(p.credits);
-  const pct = (r) => `${Number(r).toLocaleString('en-IN', { maximumFractionDigits: 2 })}%`;
-  const taxRows = !t.gstShown ? '' : t.intra
-    ? `<tr><td>CGST @ ${pct(t.rate / 2)}</td><td>${money(t.cgst)}</td></tr><tr><td>SGST @ ${pct(t.rate / 2)}</td><td>${money(t.sgst)}</td></tr>`
-    : `<tr><td>IGST @ ${pct(t.rate)}</td><td>${money(t.igst)}</td></tr>`;
-
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)} ${esc(p.invoiceNo)}</title>
-<style>
-@page{size:A4;margin:14mm}
-*{box-sizing:border-box}
-body{margin:0;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;color:#1F1B2E;font-size:12.5px;line-height:1.5;background:#fff}
-.wrap{max-width:780px;margin:0 auto;padding:28px}
-.top{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:3px solid #7C3AED;padding-bottom:18px}
-.brand{display:flex;align-items:center;gap:10px}
-.mark{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#6366F1,#A855F7,#EC4899);color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px}
-.brand b{font-size:22px;letter-spacing:-.02em}
-h1{margin:0;font-size:22px;text-align:right;color:#4C1D95}
-.meta{text-align:right;color:#5B5670;margin-top:6px}
-.meta strong{color:#1F1B2E}
-.cols{display:flex;gap:24px;margin-top:22px}
-.box{flex:1;border:1px solid #ECE7F5;border-radius:12px;padding:14px 16px}
-.label{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#7C3AED;margin-bottom:6px}
-.name{font-weight:700;font-size:14px}
-table{width:100%;border-collapse:collapse}
-.items{margin-top:22px}
-.items th{background:#F5F3FF;color:#4C1D95;font-size:11px;text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:10px 12px}
-.items td{padding:12px;border-bottom:1px solid #ECE7F5;vertical-align:top}
-.r{text-align:right}
-.muted{color:#5B5670;font-size:11.5px}
-.sum{display:flex;justify-content:space-between;gap:24px;margin-top:16px}
-.words{flex:1;color:#5B5670}
-.totals{width:300px}
-.totals td{padding:6px 12px}
-.totals td:last-child{text-align:right}
-.totals .grand td{border-top:2px solid #1F1B2E;font-weight:800;font-size:15px;padding-top:10px}
-.pay{margin-top:22px;border:1px solid #ECE7F5;border-radius:12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:6px 28px}
-.foot{margin-top:26px;color:#5B5670;font-size:11px;border-top:1px solid #ECE7F5;padding-top:12px}
-.test{margin-top:14px;padding:10px 14px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:700}
-.paid{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:999px;background:#ECFDF5;color:#047857;font-weight:700;font-size:11px}
-@media print{.wrap{padding:0}}
-</style></head><body><div class="wrap">
-<div class="top">
-  <div>
-    <div class="brand"><span class="mark">S</span><b>${esc(seller.brand)}</b></div>
-    <div style="margin-top:10px">${lines(seller.legalName)}<br><span class="muted">${lines(seller.address1, seller.address2, [seller.city, seller.state, seller.pincode].filter(Boolean).join(', '), seller.country)}</span></div>
-    <div class="muted" style="margin-top:4px">${seller.gstin ? `GSTIN: <b>${esc(seller.gstin)}</b><br>` : ''}${seller.pan ? `PAN: ${esc(seller.pan)}<br>` : ''}${seller.cin ? `CIN: ${esc(seller.cin)}<br>` : ''}${lines(seller.email, seller.phone, seller.website)}</div>
-  </div>
-  <div>
-    <h1>${esc(title)}</h1>
-    <div class="meta">Invoice no. <strong>${esc(p.invoiceNo)}</strong><br>Date <strong>${esc(fmtDate(p.invoiceDate || p.paidAt))}</strong><br>${t.gstShown ? `Place of supply <strong>${esc(t.placeOfSupply || '—')}</strong><br>` : ''}<span class="paid">PAID</span></div>
-  </div>
-</div>
-${test ? '<div class="test">TEST PAYMENT — no money was received. This is not a valid tax invoice.</div>' : ''}
-<div class="cols">
-  <div class="box"><div class="label">Billed to</div>
-    <div class="name">${esc(b.name || p.userName)}</div>
-    ${b.company ? `<div>${esc(b.company)}</div>` : ''}
-    <div class="muted">${lines(b.address1, b.address2, [b.city, b.state, b.pincode].filter(Boolean).join(', '), b.country)}</div>
-    <div class="muted">${b.gstin ? `GSTIN: <b>${esc(b.gstin)}</b><br>` : ''}${lines(b.email || p.userEmail, b.phone)}</div>
-  </div>
-  <div class="box"><div class="label">Payment</div>
-    <div>Amount paid: <b>${money(t.total)}</b></div>
-    <div class="muted">Paid on ${esc(fmtDate(p.paidAt || p.createdAt))}${p.method ? ` · ${esc(String(p.method).toUpperCase())}` : ''}</div>
-    <div class="muted">${p.razorpayPaymentId ? `Payment ID: ${esc(p.razorpayPaymentId)}<br>` : ''}Order ID: ${esc(p.razorpayOrderId)}</div>
-  </div>
-</div>
-<table class="items"><thead><tr><th style="width:40px">#</th><th>Description</th>${seller.sac ? '<th>SAC</th>' : ''}<th class="r">Qty</th><th class="r">Amount</th></tr></thead>
-<tbody><tr><td>1</td><td><b>${esc(desc)}</b><div class="muted">${esc(credits ? `AI credits: ${credits}` : 'SocialJug subscription')}</div></td>${seller.sac ? `<td>${esc(seller.sac)}</td>` : ''}<td class="r">1</td><td class="r">${money(t.taxable)}</td></tr></tbody></table>
-<div class="sum">
-  <div class="words"><div class="label">Amount in words</div>${esc(inWords(t.total))}${t.gstShown && Number(p.gstPercent) === 0 ? '<div class="muted" style="margin-top:6px">Price includes GST.</div>' : ''}</div>
-  <table class="totals"><tr><td>${t.gstShown ? 'Taxable value' : 'Subtotal'}</td><td>${money(t.taxable)}</td></tr>${taxRows}<tr class="grand"><td>Total</td><td>${money(t.total)}</td></tr></table>
-</div>
-<div class="foot">${esc(seller.note)}${seller.email ? ` Questions about this invoice? Write to ${esc(seller.email)}.` : ''}</div>
-</div></body></html>`;
-};
-
-// ── PDF (Puppeteer is already in package.json). Returns null if Chrome can't start. ──
-let browserPromise = null;
-const getBrowser = async () => {
-  if (!browserPromise) {
-    const puppeteer = require('puppeteer');
-    browserPromise = puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] })
-      .catch((e) => { browserPromise = null; throw e; });
-  }
-  return browserPromise;
-};
-
-const renderPdf = async (html) => {
-  let page = null;
-  try {
-    const browser = await getBrowser();
-    page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'load', timeout: 20000 });
-    return await page.pdf({ format: 'A4', printBackground: true, margin: { top: '12mm', bottom: '12mm', left: '10mm', right: '10mm' } });
-  } catch (e) {
-    logger.error('🧾 Invoice PDF failed (the app falls back to print-to-PDF):', e.message);
-    browserPromise = null;
-    return null;
-  } finally {
-    if (page) page.close().catch(() => {});
-  }
-};
-
-// Short row for lists
-const summary = (p, seller) => {
-  const t = compute(p, seller);
-  return {
-    id: p.id, invoiceNo: p.invoiceNo, invoiceDate: p.invoiceDate || p.paidAt,
-    packName: p.packName, packKind: p.packKind, test: p.gateway === 'dummy',
-    total: t.total / 100, taxable: t.taxable / 100, tax: t.tax / 100, gstRate: t.gstShown ? t.rate : 0,
-    method: p.method, razorpayPaymentId: p.razorpayPaymentId,
-    userId: p.userId, userName: p.userName, userEmail: p.userEmail,
-    billTo: p.billTo || null, billingComplete: hasAddress(p.billTo),
-  };
-};
-
-module.exports = {
-  getSeller, saveSeller, getBilling, saveBilling, ensureInvoice, setBillTo,
-  renderHtml, renderPdf, summary, compute, inWords, financialYear, hasAddress,
-};
 </file>
 
 <file path="backend/services/publishGuard.js">
@@ -1892,6 +1504,205 @@ export default function InvoicesTab() {
     </div>
   );
 }
+</file>
+
+<file path="frontend/src/components/credits/CheckoutDialog.jsx">
+// components/credits/CheckoutDialog.jsx
+// Step 1 of every purchase: confirm billing details (they go on the GST invoice)
+// and see the exact price, GST split and total. Step 2 opens Razorpay.
+// After payment, <PaymentReceipt> shows the invoice that was just generated.
+import React, { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { CheckCircle2, Download, Eye, FileText, Image as ImageIcon, Loader2, Lock, MapPin, Receipt, ShieldCheck, Video, X } from 'lucide-react';
+import { invoicesAPI, paymentsAPI } from '../../services/api';
+import { downloadInvoice, invoiceError, viewInvoice } from '../../utils/invoiceFiles';
+import { INDIAN_STATES } from '../../utils/indianStates';
+import { cn } from '../../lib/utils';
+
+const inputCls = 'w-full min-w-0 h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-4 focus:ring-indigo-500/15';
+const rs = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const errText = (e, f) => e?.response?.data?.detail || e?.message || f;
+
+const Field = ({ label, className, children }) => (
+  <label className={cn('block', className)}>
+    <span className="mb-1.5 block text-sm font-medium text-slate-700">{label}</span>
+    {children}
+  </label>
+);
+
+const Modal = ({ label, onClose, children, wide }) => {
+  const ref = useRef(null);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+    document.addEventListener('keydown', onKey);
+    ref.current?.focus();
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={label}
+        className={cn('relative max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white shadow-2xl outline-none sm:rounded-3xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-md')}>
+        {onClose && (
+          <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 grid h-10 w-10 place-items-center rounded-xl text-slate-500 hover:bg-slate-100">
+            <X className="h-5 w-5" />
+          </button>
+        )}
+        {children}
+      </div>
+    </div>
+  );
+};
+
+const CreditsLine = ({ credits = {} }) => (
+  <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
+    {Number(credits.post) > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-indigo-700"><FileText className="h-3.5 w-3.5" />{credits.post} post</span>}
+    {Number(credits.image) > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-pink-50 px-2 py-0.5 text-pink-700"><ImageIcon className="h-3.5 w-3.5" />{credits.image} image</span>}
+    {Number(credits.video) > 0 && <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-amber-800"><Video className="h-3.5 w-3.5" />{credits.video} video</span>}
+  </div>
+);
+
+export const CheckoutDialog = ({ pack, test, onClose, onConfirm }) => {
+  const [b, setB] = useState(null);
+  const [q, setQ] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    invoicesAPI.billing().then((r) => setB(r.data)).catch(() => setB({ country: 'India' }));
+  }, []);
+
+  // Price + GST split; re-checked when the state changes (CGST+SGST vs IGST)
+  useEffect(() => {
+    let alive = true;
+    paymentsAPI.quote(pack.id, b?.state || '')
+      .then((r) => { if (alive) setQ(r.data); })
+      .catch((e) => { if (alive) { toast.error(errText(e, 'Could not get the price.')); onClose(); } });
+    return () => { alive = false; };
+  }, [pack.id, b?.state, onClose]);
+
+  const set = (k) => (e) => setB((prev) => ({ ...prev, [k]: k === 'gstin' ? e.target.value.toUpperCase() : e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await invoicesAPI.saveBilling(b); // checked on the server (GSTIN, PIN, phone)
+      onConfirm(pack);                  // parent opens Razorpay (or the test checkout)
+    } catch (error) {
+      toast.error(errText(error, 'Please check your billing details.'));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal label={`Buy ${pack.name}`} onClose={saving ? null : onClose} wide>
+      {!b || !q ? (
+        <div className="flex justify-center p-16"><Loader2 className="h-7 w-7 animate-spin text-indigo-500" /></div>
+      ) : (
+        <form onSubmit={submit} className="grid md:grid-cols-[1.35fr_1fr]">
+          <div className="p-5 sm:p-7">
+            <p className="text-xs font-bold uppercase tracking-widest text-indigo-600">Step 1 of 2</p>
+            <h2 className="mt-1 flex items-center gap-2 font-heading text-xl font-bold text-slate-900"><MapPin className="h-5 w-5 text-indigo-600" />Billing details</h2>
+            <p className="mt-1 text-sm text-slate-500">These are printed on your GST invoice. Add your GSTIN if your business is registered, to claim input tax credit.</p>
+            <div className="mt-5 grid gap-3.5 sm:grid-cols-2">
+              <Field label="Name on invoice *"><input required value={b.name || ''} onChange={set('name')} className={inputCls} autoComplete="name" /></Field>
+              <Field label="Business name"><input value={b.company || ''} onChange={set('company')} className={inputCls} autoComplete="organization" placeholder="Optional" /></Field>
+              <Field label="GSTIN"><input value={b.gstin || ''} onChange={set('gstin')} maxLength={15} className={cn(inputCls, 'uppercase tracking-wide')} placeholder="Optional, e.g. 23ABCDE1234F1Z5" /></Field>
+              <Field label="Phone"><input value={b.phone || ''} onChange={set('phone')} className={inputCls} autoComplete="tel" inputMode="tel" placeholder="Optional" /></Field>
+              <Field label="Address *" className="sm:col-span-2"><input required value={b.address1 || ''} onChange={set('address1')} className={inputCls} autoComplete="address-line1" placeholder="House / office, street" /></Field>
+              <Field label="Address line 2" className="sm:col-span-2"><input value={b.address2 || ''} onChange={set('address2')} className={inputCls} autoComplete="address-line2" placeholder="Optional" /></Field>
+              <Field label="City *"><input required value={b.city || ''} onChange={set('city')} className={inputCls} autoComplete="address-level2" /></Field>
+              <Field label="State *">
+                <select required value={b.state || ''} onChange={set('state')} className={inputCls}>
+                  <option value="">Choose your state</option>
+                  {INDIAN_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                  {b.state && !INDIAN_STATES.includes(b.state) && <option value={b.state}>{b.state}</option>}
+                </select>
+              </Field>
+              <Field label="PIN code *"><input required value={b.pincode || ''} onChange={set('pincode')} pattern="[1-9][0-9]{5}" title="6-digit PIN code" className={inputCls} inputMode="numeric" maxLength={6} autoComplete="postal-code" /></Field>
+              <Field label="Country"><input value={b.country || 'India'} onChange={set('country')} className={inputCls} autoComplete="country-name" /></Field>
+            </div>
+          </div>
+
+          <aside className="flex flex-col border-t border-slate-200 bg-slate-50 p-5 sm:p-7 md:rounded-r-3xl md:border-l md:border-t-0">
+            <p className="text-xs font-bold uppercase tracking-widest text-slate-500">Order summary</p>
+            <p className="mt-2 font-heading text-lg font-bold text-slate-900">{q.pack.name}</p>
+            <CreditsLine credits={q.pack.credits} />
+            <dl className="mt-5 space-y-2 text-sm">
+              <div className="flex justify-between"><dt className="text-slate-600">{q.gstShown ? 'Taxable value' : 'Price'}</dt><dd className="font-medium text-slate-900">{rs(q.taxable)}</dd></div>
+              {q.gstShown && (q.intra ? (
+                <>
+                  <div className="flex justify-between"><dt className="text-slate-600">CGST @ {q.rate / 2}%</dt><dd className="text-slate-900">{rs(q.cgst)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-slate-600">SGST @ {q.rate / 2}%</dt><dd className="text-slate-900">{rs(q.sgst)}</dd></div>
+                </>
+              ) : (
+                <div className="flex justify-between"><dt className="text-slate-600">IGST @ {q.rate}%</dt><dd className="text-slate-900">{rs(q.igst)}</dd></div>
+              ))}
+              <div className="flex justify-between border-t border-slate-200 pt-3 text-base"><dt className="font-bold text-slate-900">Total</dt><dd className="font-bold text-slate-900">{rs(q.total)}</dd></div>
+            </dl>
+            {q.gstShown && !b.state && <p className="mt-2 text-xs text-slate-500">Pick your state to see CGST + SGST or IGST.</p>}
+            <p className="mt-4 text-xs text-slate-500">Sold by {q.seller.name}{q.seller.gstin ? ` · GSTIN ${q.seller.gstin}` : ''}. Your invoice is generated as soon as the payment succeeds.</p>
+            <div className="mt-auto pt-6">
+              <button type="submit" disabled={saving} className="sh-btn-gradient inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold text-white shadow-lg disabled:opacity-60">
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lock className="h-4 w-4" />}
+                {test ? `Continue to test payment · ${rs(q.total)}` : `Save & pay ${rs(q.total)}`}
+              </button>
+              <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-500"><ShieldCheck className="h-4 w-4 text-emerald-600" />{test ? 'Test mode — no money is taken' : 'Secure payment by Razorpay · UPI, cards, net banking'}</p>
+            </div>
+          </aside>
+        </form>
+      )}
+    </Modal>
+  );
+};
+
+// Shown right after a successful payment
+export const PaymentReceipt = ({ receipt, onClose }) => {
+  const [busy, setBusy] = useState(null);
+  const inv = receipt.invoice;
+  const run = async (kind) => {
+    setBusy(kind);
+    try {
+      if (kind === 'view') await viewInvoice(inv.id);
+      else if ((await downloadInvoice(inv)) === 'print') toast.info('Choose "Save as PDF" in the print window.');
+    } catch (e) {
+      toast.error(await invoiceError(e, 'Could not open the invoice'));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Modal label="Payment successful" onClose={onClose}>
+      <div className="p-6 text-center sm:p-8">
+        <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-emerald-100 text-emerald-600"><CheckCircle2 className="h-9 w-9" /></span>
+        <h2 className="mt-4 font-heading text-2xl font-bold text-slate-900">{receipt.test ? 'Test payment successful' : 'Payment successful'}</h2>
+        <p className="mt-1 text-sm text-slate-600">{receipt.packName} credits have been added to your account.</p>
+        <dl className="mt-6 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-left text-sm">
+          {inv ? (
+            <>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Invoice no.</dt><dd className="font-semibold text-slate-900">{inv.invoiceNo}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Date</dt><dd className="text-slate-900">{new Date(inv.invoiceDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Amount paid</dt><dd className="font-semibold text-slate-900">{rs(inv.amount)}</dd></div>
+            </>
+          ) : (
+            <div className="flex gap-2 text-slate-600"><Receipt className="h-4 w-4 shrink-0" />Your invoice is being prepared — it will appear on the Invoices page in a minute.</div>
+          )}
+          {receipt.paymentId && <div className="flex justify-between gap-3"><dt className="text-slate-500">Payment ID</dt><dd className="truncate text-slate-900">{receipt.paymentId}</dd></div>}
+        </dl>
+        {inv && (
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            <button type="button" onClick={() => run('view')} disabled={Boolean(busy)} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-60">
+              {busy === 'view' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />}View invoice
+            </button>
+            <button type="button" onClick={() => run('pdf')} disabled={Boolean(busy)} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60">
+              {busy === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}Download PDF
+            </button>
+          </div>
+        )}
+        <button type="button" onClick={onClose} className="mt-3 h-11 w-full rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">Done</button>
+      </div>
+    </Modal>
+  );
+};
 </file>
 
 <file path="frontend/src/marketing/BookDemo.jsx">
@@ -3878,6 +3689,364 @@ const topPosts = async (userId, startDate, endDate, limit = 30) => {
 };
 
 module.exports = { syncAccount, syncUser, syncIfStale, isSyncing, topPosts, SUPPORTED };
+</file>
+
+<file path="backend/services/invoiceService.js">
+// services/invoiceService.js — invoices for website payments (Razorpay + test payments)
+// ─────────────────────────────────────────────────────────────────────────────
+// • Every PAID payment gets one invoice number, in order, per financial year (Apr–Mar):
+//     SJ/2026-27/0001, SJ/2026-27/0002 …   (test payments: TEST/2026-27/0001 …)
+// • Seller details (your company name, address, GSTIN…) are edited on Admin → Invoices.
+// • The customer's billing details (name, address, GSTIN) are edited on the Invoices page
+//   and frozen onto the invoice the first time it is shown with an address.
+// • GST:
+//     – Plans set to "add GST on top" (gstPercent > 0) show that GST as charged.
+//     – Plans set to "price includes GST" (gstPercent = 0) show the GST inside the price,
+//       using the seller's GST rate (default 18%) — only when the seller has a GSTIN.
+//     – Same state as the seller → CGST + SGST (half each). Other state → IGST.
+// ─────────────────────────────────────────────────────────────────────────────
+const AppSetting = require('../models/AppSetting');
+const Payment    = require('../models/Payment');
+const User       = require('../models/User');
+const logger     = require('../utils/logger');
+
+const SELLER_KEY = 'invoiceSeller';
+
+// Defaults from Memat Digi's GST registration certificate (Form GST REG-06, 20/05/2026).
+// Admin → Invoices can change any of these; .env values (INVOICE_*) override them too.
+const DEFAULT_SELLER = {
+  brand:     'SocialJug',
+  legalName: process.env.INVOICE_LEGAL_NAME || 'MEMAT DIGI PRIVATE LIMITED',
+  address1:  process.env.INVOICE_ADDRESS1 || 'First Floor, Back Side Portion, GI-34, Tofeie Factory',
+  address2:  process.env.INVOICE_ADDRESS2 || 'Lawrence Road, Lawrence Road Industrial Area',
+  city:      process.env.INVOICE_CITY || 'New Delhi',
+  state:     process.env.INVOICE_STATE || 'Delhi',
+  pincode:   process.env.INVOICE_PINCODE || '110035',
+  country:   'India',
+  gstin:     process.env.INVOICE_GSTIN || '07AAMCM3850H1ZA',
+  pan:       process.env.INVOICE_PAN || 'AAMCM3850H',       // characters 3–12 of the GSTIN
+  cin:       '',
+  email:     process.env.INVOICE_EMAIL || 'hello@mematdigi.com',
+  phone:     '',
+  website:   'media.mematdigi.com',
+  sac:       '',          // SAC code for your service — ask your CA
+  gstRate:   18,          // used when prices INCLUDE GST
+  prefix:    'SJ',        // invoice number prefix
+  note:      'This is a computer-generated invoice and does not need a signature.',
+};
+
+const TEXT_FIELDS = ['brand', 'legalName', 'address1', 'address2', 'city', 'state', 'pincode', 'country', 'gstin', 'pan', 'cin', 'email', 'phone', 'website', 'sac', 'prefix', 'note'];
+const BILLING_FIELDS = ['name', 'company', 'gstin', 'address1', 'address2', 'city', 'state', 'pincode', 'country', 'phone'];
+
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+
+const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const clean = (v, max = 160) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+// ── Seller (your company) ────────────────────────────────────────────────────
+const getSeller = async () => {
+  const row = await AppSetting.findOne({ key: SELLER_KEY }).lean();
+  return { ...DEFAULT_SELLER, ...(row?.value || {}) };
+};
+
+const saveSeller = async (input = {}, userId = null) => {
+  const value = {};
+  for (const f of TEXT_FIELDS) value[f] = clean(input[f], f === 'note' ? 400 : 160);
+  value.brand = value.brand || DEFAULT_SELLER.brand;
+  value.legalName = value.legalName || DEFAULT_SELLER.legalName;
+  value.gstin = value.gstin.toUpperCase();
+  value.pan = value.pan.toUpperCase();
+  value.prefix = (value.prefix || 'SJ').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10) || 'SJ';
+  if (value.gstin && !GSTIN_RE.test(value.gstin)) throw fail('The GSTIN does not look right (15 characters, e.g. 23ABCDE1234F1Z5).');
+  const rate = Number(input.gstRate);
+  value.gstRate = Number.isFinite(rate) ? Math.min(28, Math.max(0, rate)) : 18;
+  await AppSetting.findOneAndUpdate(
+    { key: SELLER_KEY },
+    { $set: { value, updatedBy: userId, updatedAt: new Date() } },
+    { upsert: true }
+  );
+  return getSeller();
+};
+
+// ── Customer billing details ─────────────────────────────────────────────────
+const cleanBilling = (input = {}) => {
+  const b = {};
+  for (const f of BILLING_FIELDS) b[f] = clean(input[f]);
+  b.gstin = b.gstin.toUpperCase();
+  b.country = b.country || 'India';
+  if (b.gstin && !GSTIN_RE.test(b.gstin)) throw fail('The GSTIN does not look right (15 characters, e.g. 23ABCDE1234F1Z5).');
+  if (b.pincode && b.country.toLowerCase() === 'india' && !/^[1-9][0-9]{5}$/.test(b.pincode)) throw fail('The PIN code should be 6 digits.');
+  if (b.phone && !/^[+0-9 ()-]{7,20}$/.test(b.phone)) throw fail('The phone number does not look right.');
+  return b;
+};
+
+const hasAddress = (b) => Boolean(b && b.name && b.address1 && b.city && b.state);
+
+const getBilling = async (userId) => {
+  const user = await User.findOne({ id: userId }).select('id name email billing').lean();
+  if (!user) throw fail('User not found', 404);
+  const b = user.billing || {};
+  return { name: b.name || user.name || '', email: user.email, ...Object.fromEntries(BILLING_FIELDS.filter(f => f !== 'name').map(f => [f, b[f] || (f === 'country' ? 'India' : '')])), complete: hasAddress({ ...b, name: b.name || user.name }) };
+};
+
+const saveBilling = async (userId, input) => {
+  const billing = { ...cleanBilling(input), updatedAt: new Date() };
+  if (!billing.name) throw fail('Please enter the name for the invoice.');
+  await User.updateOne({ id: userId }, { $set: { billing } });
+  return getBilling(userId);
+};
+
+// ── Numbers ──────────────────────────────────────────────────────────────────
+// Indian financial year in IST: 1 Apr 2026 – 31 Mar 2027 → "2026-27"
+const financialYear = (date) => {
+  const ist = new Date(new Date(date).getTime() + 330 * 60 * 1000);
+  const y = ist.getUTCFullYear();
+  const start = ist.getUTCMonth() >= 3 ? y : y - 1;
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
+};
+
+const nextNumber = async (prefix, fy) => {
+  const key = `invoiceCounter:${prefix}:${fy}`;
+  const row = await AppSetting.findOneAndUpdate(
+    { key },
+    { $inc: { value: 1 }, $set: { updatedAt: new Date() } },
+    { upsert: true, new: true }
+  );
+  return `${prefix}/${fy}/${String(row.value).padStart(4, '0')}`;
+};
+
+const billToFrom = (user) => {
+  const b = user?.billing || {};
+  return {
+    name: b.name || user?.name || '', email: user?.email || '',
+    ...Object.fromEntries(BILLING_FIELDS.filter(f => f !== 'name').map(f => [f, b[f] || ''])),
+  };
+};
+
+// Give a paid payment its invoice number (once). Safe to call many times.
+const ensureInvoice = async (payment) => {
+  if (!payment || payment.status !== 'paid') return payment;
+  let p = payment;
+  if (!p.invoiceNo) {
+    const seller = await getSeller();
+    const prefix = p.gateway === 'dummy' ? 'TEST' : seller.prefix || 'SJ';
+    const date = p.paidAt || p.createdAt || new Date();
+    const invoiceNo = await nextNumber(prefix, financialYear(date));
+    const updated = await Payment.findOneAndUpdate(
+      { id: p.id, invoiceNo: { $exists: false } },
+      { $set: { invoiceNo, invoiceDate: date } },
+      { new: true }
+    ).lean();
+    p = updated || await Payment.findOne({ id: p.id }).lean(); // someone else numbered it first
+    if (updated) logger.info('🧾', `Invoice ${invoiceNo} for ${p.userEmail}`);
+  }
+  // Freeze the customer's details on the invoice once they have an address
+  if (!hasAddress(p.billTo)) {
+    const user = await User.findOne({ id: p.userId }).select('id name email billing').lean();
+    const live = billToFrom(user || { name: p.userName, email: p.userEmail });
+    if (hasAddress(live)) {
+      await Payment.updateOne({ id: p.id }, { $set: { billTo: live } });
+      p = { ...p, billTo: live };
+    } else {
+      p = { ...p, billTo: live }; // shown, not frozen yet
+    }
+  }
+  return p;
+};
+
+// Admin correction of the customer's details on one invoice
+const setBillTo = async (paymentId, input) => {
+  const p = await Payment.findOne({ id: paymentId, status: 'paid' }).lean();
+  if (!p) throw fail('Invoice not found', 404);
+  const billTo = { ...cleanBilling(input), email: clean(input.email || p.billTo?.email || p.userEmail) };
+  if (!billTo.name) throw fail('Please enter the name for the invoice.');
+  await Payment.updateOne({ id: paymentId }, { $set: { billTo } });
+  return ensureInvoice({ ...p, billTo });
+};
+
+// ── Amounts ──────────────────────────────────────────────────────────────────
+const sameState = (a, b) => clean(a).toLowerCase().replace(/[^a-z]/g, '') === clean(b).toLowerCase().replace(/[^a-z]/g, '');
+
+const compute = (p, seller) => {
+  const total = Number(p.amount) || 0;               // paise
+  let rate = 0;
+  let taxable = total;
+  let gstShown = false;
+  if (Number(p.gstPercent) > 0) {                    // GST added on top at checkout
+    rate = Number(p.gstPercent);
+    taxable = Math.round(Number(p.price) * 100);
+    gstShown = true;
+  } else if (seller.gstin && Number(seller.gstRate) > 0) { // price includes GST
+    rate = Number(seller.gstRate);
+    taxable = Math.round(total / (1 + rate / 100));
+    gstShown = true;
+  }
+  const tax = total - taxable;
+  const buyerState = p.billTo?.state || seller.state;   // no state given → treated as the seller's state
+  const intra = !seller.state || sameState(buyerState, seller.state);
+  const cgst = intra ? Math.floor(tax / 2) : 0;
+  const sgst = intra ? tax - cgst : 0;
+  const igst = intra ? 0 : tax;
+  return { total, taxable, tax, rate, cgst, sgst, igst, intra, gstShown, placeOfSupply: buyerState || '' };
+};
+
+// ── Amount in words (Indian numbering) ───────────────────────────────────────
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+const two = (n) => (n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ''}`);
+const three = (n) => [n >= 100 ? `${ONES[Math.floor(n / 100)]} Hundred` : '', two(n % 100)].filter(Boolean).join(' ');
+const inWords = (paise) => {
+  const rupees = Math.floor(paise / 100);
+  const p = paise % 100;
+  const parts = [];
+  let n = rupees;
+  const crore = Math.floor(n / 1e7); n %= 1e7;
+  const lakh = Math.floor(n / 1e5); n %= 1e5;
+  const thousand = Math.floor(n / 1e3); n %= 1e3;
+  if (crore) parts.push(`${three(crore)} Crore`);
+  if (lakh) parts.push(`${two(lakh)} Lakh`);
+  if (thousand) parts.push(`${two(thousand)} Thousand`);
+  if (n) parts.push(three(n));
+  const words = parts.join(' ') || 'Zero';
+  return `Rupees ${words}${p ? ` and ${two(p)} Paise` : ''} Only`;
+};
+
+// ── HTML (used for viewing, printing and the PDF) ────────────────────────────
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (paise) => `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmtDate = (d) => new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+const lines = (...parts) => parts.filter((x) => clean(x)).map(esc).join('<br>');
+
+const creditText = (c = {}) => [c.post ? `${c.post} AI posts` : '', c.image ? `${c.image} AI images` : '', c.video ? `${c.video} AI videos` : ''].filter(Boolean).join(', ');
+
+const renderHtml = (p, seller) => {
+  const t = compute(p, seller);
+  const b = p.billTo || {};
+  const test = p.gateway === 'dummy';
+  const title = test ? 'Test invoice' : t.gstShown && seller.gstin ? 'Tax Invoice' : 'Invoice';
+  const c = p.credits || {};
+  const what = [['post', 'post'], ['image', 'image'], ['video', 'video']].filter(([k]) => Number(c[k]) > 0).map(([k, l]) => `${c[k]} ${l}`).join(', ');
+  const desc = `${p.packName || 'SocialJug plan'}${p.packKind === 'topup' ? ' (top-up)' : ' (monthly plan)'}${what ? ` — ${what} AI credits` : ''}`;
+  const credits = creditText(p.credits);
+  const pct = (r) => `${Number(r).toLocaleString('en-IN', { maximumFractionDigits: 2 })}%`;
+  const taxRows = !t.gstShown ? '' : t.intra
+    ? `<tr><td>CGST @ ${pct(t.rate / 2)}</td><td>${money(t.cgst)}</td></tr><tr><td>SGST @ ${pct(t.rate / 2)}</td><td>${money(t.sgst)}</td></tr>`
+    : `<tr><td>IGST @ ${pct(t.rate)}</td><td>${money(t.igst)}</td></tr>`;
+
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)} ${esc(p.invoiceNo)}</title>
+<style>
+@page{size:A4;margin:14mm}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,'Segoe UI',Roboto,Arial,sans-serif;color:#1F1B2E;font-size:12.5px;line-height:1.5;background:#fff}
+.wrap{max-width:780px;margin:0 auto;padding:28px}
+.top{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:3px solid #7C3AED;padding-bottom:18px}
+.brand{display:flex;align-items:center;gap:10px}
+.mark{width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#6366F1,#A855F7,#EC4899);color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px}
+.brand b{font-size:22px;letter-spacing:-.02em}
+h1{margin:0;font-size:22px;text-align:right;color:#4C1D95}
+.meta{text-align:right;color:#5B5670;margin-top:6px}
+.meta strong{color:#1F1B2E}
+.cols{display:flex;gap:24px;margin-top:22px}
+.box{flex:1;border:1px solid #ECE7F5;border-radius:12px;padding:14px 16px}
+.label{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#7C3AED;margin-bottom:6px}
+.name{font-weight:700;font-size:14px}
+table{width:100%;border-collapse:collapse}
+.items{margin-top:22px}
+.items th{background:#F5F3FF;color:#4C1D95;font-size:11px;text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:10px 12px}
+.items td{padding:12px;border-bottom:1px solid #ECE7F5;vertical-align:top}
+.r{text-align:right}
+.muted{color:#5B5670;font-size:11.5px}
+.sum{display:flex;justify-content:space-between;gap:24px;margin-top:16px}
+.words{flex:1;color:#5B5670}
+.totals{width:300px}
+.totals td{padding:6px 12px}
+.totals td:last-child{text-align:right}
+.totals .grand td{border-top:2px solid #1F1B2E;font-weight:800;font-size:15px;padding-top:10px}
+.pay{margin-top:22px;border:1px solid #ECE7F5;border-radius:12px;padding:12px 16px;display:flex;flex-wrap:wrap;gap:6px 28px}
+.foot{margin-top:26px;color:#5B5670;font-size:11px;border-top:1px solid #ECE7F5;padding-top:12px}
+.test{margin-top:14px;padding:10px 14px;border-radius:10px;background:#FEF3C7;color:#92400E;font-weight:700}
+.paid{display:inline-block;margin-top:6px;padding:3px 10px;border-radius:999px;background:#ECFDF5;color:#047857;font-weight:700;font-size:11px}
+@media print{.wrap{padding:0}}
+</style></head><body><div class="wrap">
+<div class="top">
+  <div>
+    <div class="brand"><span class="mark">S</span><b>${esc(seller.brand)}</b></div>
+    <div style="margin-top:10px">${lines(seller.legalName)}<br><span class="muted">${lines(seller.address1, seller.address2, [seller.city, seller.state, seller.pincode].filter(Boolean).join(', '), seller.country)}</span></div>
+    <div class="muted" style="margin-top:4px">${seller.gstin ? `GSTIN: <b>${esc(seller.gstin)}</b><br>` : ''}${seller.pan ? `PAN: ${esc(seller.pan)}<br>` : ''}${seller.cin ? `CIN: ${esc(seller.cin)}<br>` : ''}${lines(seller.email, seller.phone, seller.website)}</div>
+  </div>
+  <div>
+    <h1>${esc(title)}</h1>
+    <div class="meta">Invoice no. <strong>${esc(p.invoiceNo)}</strong><br>Date <strong>${esc(fmtDate(p.invoiceDate || p.paidAt))}</strong><br>${t.gstShown ? `Place of supply <strong>${esc(t.placeOfSupply || '—')}</strong><br>` : ''}<span class="paid">PAID</span></div>
+  </div>
+</div>
+${test ? '<div class="test">TEST PAYMENT — no money was received. This is not a valid tax invoice.</div>' : ''}
+<div class="cols">
+  <div class="box"><div class="label">Billed to</div>
+    <div class="name">${esc(b.name || p.userName)}</div>
+    ${b.company ? `<div>${esc(b.company)}</div>` : ''}
+    <div class="muted">${lines(b.address1, b.address2, [b.city, b.state, b.pincode].filter(Boolean).join(', '), b.country)}</div>
+    <div class="muted">${b.gstin ? `GSTIN: <b>${esc(b.gstin)}</b><br>` : ''}${lines(b.email || p.userEmail, b.phone)}</div>
+  </div>
+  <div class="box"><div class="label">Payment</div>
+    <div>Amount paid: <b>${money(t.total)}</b></div>
+    <div class="muted">Paid on ${esc(fmtDate(p.paidAt || p.createdAt))}${p.method ? ` · ${esc(String(p.method).toUpperCase())}` : ''}</div>
+    <div class="muted">${p.razorpayPaymentId ? `Payment ID: ${esc(p.razorpayPaymentId)}<br>` : ''}Order ID: ${esc(p.razorpayOrderId)}</div>
+  </div>
+</div>
+<table class="items"><thead><tr><th style="width:40px">#</th><th>Description</th>${seller.sac ? '<th>SAC</th>' : ''}<th class="r">Qty</th><th class="r">Amount</th></tr></thead>
+<tbody><tr><td>1</td><td><b>${esc(desc)}</b><div class="muted">${esc(credits ? `AI credits: ${credits}` : 'SocialJug subscription')}</div></td>${seller.sac ? `<td>${esc(seller.sac)}</td>` : ''}<td class="r">1</td><td class="r">${money(t.taxable)}</td></tr></tbody></table>
+<div class="sum">
+  <div class="words"><div class="label">Amount in words</div>${esc(inWords(t.total))}${t.gstShown && Number(p.gstPercent) === 0 ? '<div class="muted" style="margin-top:6px">Price includes GST.</div>' : ''}</div>
+  <table class="totals"><tr><td>${t.gstShown ? 'Taxable value' : 'Subtotal'}</td><td>${money(t.taxable)}</td></tr>${taxRows}<tr class="grand"><td>Total</td><td>${money(t.total)}</td></tr></table>
+</div>
+<div class="foot">${esc(seller.note)}${seller.email ? ` Questions about this invoice? Write to ${esc(seller.email)}.` : ''}</div>
+</div></body></html>`;
+};
+
+// ── PDF (Puppeteer is already in package.json). Returns null if Chrome can't start. ──
+let browserPromise = null;
+const getBrowser = async () => {
+  if (!browserPromise) {
+    const puppeteer = require('puppeteer');
+    browserPromise = puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'] })
+      .catch((e) => { browserPromise = null; throw e; });
+  }
+  return browserPromise;
+};
+
+const renderPdf = async (html) => {
+  let page = null;
+  try {
+    const browser = await getBrowser();
+    page = await browser.newPage();
+    await page.setContent(html, { waitUntil: 'load', timeout: 20000 });
+    return await page.pdf({ format: 'A4', printBackground: true, margin: { top: '12mm', bottom: '12mm', left: '10mm', right: '10mm' } });
+  } catch (e) {
+    logger.error('🧾 Invoice PDF failed (the app falls back to print-to-PDF):', e.message);
+    browserPromise = null;
+    return null;
+  } finally {
+    if (page) page.close().catch(() => {});
+  }
+};
+
+// Short row for lists
+const summary = (p, seller) => {
+  const t = compute(p, seller);
+  return {
+    id: p.id, invoiceNo: p.invoiceNo, invoiceDate: p.invoiceDate || p.paidAt,
+    packName: p.packName, packKind: p.packKind, test: p.gateway === 'dummy',
+    total: t.total / 100, taxable: t.taxable / 100, tax: t.tax / 100, gstRate: t.gstShown ? t.rate : 0,
+    method: p.method, razorpayPaymentId: p.razorpayPaymentId,
+    userId: p.userId, userName: p.userName, userEmail: p.userEmail,
+    billTo: p.billTo || null, billingComplete: hasAddress(p.billTo),
+  };
+};
+
+module.exports = {
+  getSeller, saveSeller, getBilling, saveBilling, ensureInvoice, setBillTo,
+  renderHtml, renderPdf, summary, compute, inWords, financialYear, hasAddress,
+};
 </file>
 
 <file path="backend/services/metaAccessService.js">
@@ -31279,132 +31448,6 @@ router.post('/confirm', authMiddleware, async (req, res) => {
 module.exports = router;
 </file>
 
-<file path="backend/routes/credits.js">
-// routes/credits.js — the customer side of AI credits (web + mobile app)
-// ─────────────────────────────────────────────────────────────────────────────
-// GET  /api/credits              → balance, plans, top-ups, my recent requests
-// GET  /api/credits/history      → my credit history (added / used)
-// POST /api/credits/request      → { planId, note?, source? } ask for a plan or a top-up
-// POST /api/credits/request/:id/cancel → cancel my pending request
-// ─────────────────────────────────────────────────────────────────────────────
-const express        = require('express');
-const { v4: uuidv4 } = require('uuid');
-const authMiddleware = require('../middleware/auth');
-const credits        = require('../services/creditService');
-const UpgradeRequest = require('../models/UpgradeRequest');
-const razorpay       = require('../services/razorpayService'); // 🆕 online payment (website)
-const logger         = require('../utils/logger');
-
-const router = express.Router();
-
-const sendError = (res, error, fallback) => {
-  const status = error.status || 500;
-  if (status >= 500) logger.error(fallback, error.message);
-  res.status(status).json({ detail: error.message || fallback });
-};
-
-const formatRequest = (r) => ({
-  id: r.id,
-  planId: r.planId,
-  planName: r.planName,
-  price: r.price,
-  credits: r.credits,
-  note: r.note,
-  status: r.status,
-  adminNote: r.adminNote,
-  createdAt: r.createdAt,
-  handledAt: r.handledAt,
-});
-
-router.get('/', authMiddleware, async (req, res) => {
-  try {
-    await credits.loadAdmins();
-    const [wallet, settings, requests] = await Promise.all([
-      credits.getWallet(req.user.id),
-      credits.getSettings(),
-      UpgradeRequest.find({ userId: req.user.id }).sort({ createdAt: -1 }).limit(10).lean(),
-    ]);
-    res.json({
-      ...credits.formatWallet(wallet, req.user),
-      plans: settings.plans,
-      topups: settings.topups,
-      signupCredits: settings.signupCredits,
-      paymentInstructions: settings.paymentInstructions,
-      gstPercent: settings.gstPercent,
-      enterprise: settings.enterprise, // 🆕 contact card (website only)
-      razorpay: razorpay.getPublicConfig(req.user), // { enabled, keyId, dummy, dummyOnly } — website only
-      rupeeTest: razorpay.getRupeeTestPack(req.user), // 🆕 ₹1 real-payment test (admins / RUPEE_TEST_EMAILS only)
-      requests: requests.map(formatRequest),
-    });
-  } catch (error) {
-    sendError(res, error, 'Failed to load credits');
-  }
-});
-
-router.get('/history', authMiddleware, async (req, res) => {
-  try {
-    res.json(await credits.history(req.user.id, Number(req.query.limit) || 50));
-  } catch (error) {
-    sendError(res, error, 'Failed to load credit history');
-  }
-});
-
-router.post('/request', authMiddleware, async (req, res) => {
-  try {
-    const { planId, note = '', source = 'web' } = req.body || {};
-    // 🆕 Enterprise "Request a call back" — no price, shows up in Admin → Upgrade requests
-    const settings = await credits.getSettings();
-    const pack = String(planId) === 'enterprise' && settings.enterprise.enabled
-      ? { id: 'enterprise', name: `${settings.enterprise.name} — call back`, price: 0, credits: { post: 0, image: 0, video: 0 } }
-      : await credits.findPack(String(planId || ''));
-    if (!pack) return res.status(400).json({ detail: 'That plan does not exist any more. Refresh the page.' });
-
-    // One open request per plan is enough
-    const open = await UpgradeRequest.findOne({ userId: req.user.id, planId: pack.id, status: 'pending' });
-    if (open) {
-      return res.status(409).json({ detail: `You already asked for ${pack.name}. We will contact you soon — or cancel that request first.` });
-    }
-    const pendingCount = await UpgradeRequest.countDocuments({ userId: req.user.id, status: 'pending' });
-    if (pendingCount >= 3) return res.status(429).json({ detail: 'You have 3 open requests. Please wait for us to process them.' });
-
-    const request = await UpgradeRequest.create({
-      id: uuidv4(),
-      userId: req.user.id,
-      userName: req.user.name || '',
-      userEmail: req.user.email || '',
-      planId: pack.id,
-      planName: pack.name,
-      price: pack.price,
-      credits: pack.credits,
-      note: String(note).slice(0, 500),
-      source: source === 'app' ? 'app' : 'web',
-      status: 'pending',
-      createdAt: new Date(),
-    });
-    logger.info('💳', `Upgrade request: ${req.user.email} → ${pack.name} (₹${pack.price})`);
-    res.status(201).json(formatRequest(request));
-  } catch (error) {
-    sendError(res, error, 'Failed to send the request');
-  }
-});
-
-router.post('/request/:id/cancel', authMiddleware, async (req, res) => {
-  try {
-    const request = await UpgradeRequest.findOneAndUpdate(
-      { id: req.params.id, userId: req.user.id, status: 'pending' },
-      { $set: { status: 'cancelled', handledAt: new Date() } },
-      { new: true }
-    );
-    if (!request) return res.status(404).json({ detail: 'Request not found or already handled.' });
-    res.json(formatRequest(request));
-  } catch (error) {
-    sendError(res, error, 'Failed to cancel the request');
-  }
-});
-
-module.exports = router;
-</file>
-
 <file path="frontend/src/components/accounts/MetaBetaAccess.jsx">
 // components/accounts/MetaBetaAccess.jsx
 // ─────────────────────────────────────────────────────────────────────────────
@@ -34661,6 +34704,132 @@ backend/twitter-cookies-*.json
 backend/twitter-cookies-*.json
 backend/package-lock.json
 frontend/package-lock.json
+</file>
+
+<file path="backend/routes/credits.js">
+// routes/credits.js — the customer side of AI credits (web + mobile app)
+// ─────────────────────────────────────────────────────────────────────────────
+// GET  /api/credits              → balance, plans, top-ups, my recent requests
+// GET  /api/credits/history      → my credit history (added / used)
+// POST /api/credits/request      → { planId, note?, source? } ask for a plan or a top-up
+// POST /api/credits/request/:id/cancel → cancel my pending request
+// ─────────────────────────────────────────────────────────────────────────────
+const express        = require('express');
+const { v4: uuidv4 } = require('uuid');
+const authMiddleware = require('../middleware/auth');
+const credits        = require('../services/creditService');
+const UpgradeRequest = require('../models/UpgradeRequest');
+const razorpay       = require('../services/razorpayService'); // 🆕 online payment (website)
+const logger         = require('../utils/logger');
+
+const router = express.Router();
+
+const sendError = (res, error, fallback) => {
+  const status = error.status || 500;
+  if (status >= 500) logger.error(fallback, error.message);
+  res.status(status).json({ detail: error.message || fallback });
+};
+
+const formatRequest = (r) => ({
+  id: r.id,
+  planId: r.planId,
+  planName: r.planName,
+  price: r.price,
+  credits: r.credits,
+  note: r.note,
+  status: r.status,
+  adminNote: r.adminNote,
+  createdAt: r.createdAt,
+  handledAt: r.handledAt,
+});
+
+router.get('/', authMiddleware, async (req, res) => {
+  try {
+    await credits.loadAdmins();
+    const [wallet, settings, requests] = await Promise.all([
+      credits.getWallet(req.user.id),
+      credits.getSettings(),
+      UpgradeRequest.find({ userId: req.user.id }).sort({ createdAt: -1 }).limit(10).lean(),
+    ]);
+    res.json({
+      ...credits.formatWallet(wallet, req.user),
+      plans: settings.plans,
+      topups: settings.topups,
+      signupCredits: settings.signupCredits,
+      paymentInstructions: settings.paymentInstructions,
+      gstPercent: settings.gstPercent,
+      enterprise: settings.enterprise, // 🆕 contact card (website only)
+      razorpay: razorpay.getPublicConfig(req.user), // { enabled, keyId, dummy, dummyOnly } — website only
+      starter: razorpay.isEnabled() || razorpay.getPublicConfig(req.user).dummy ? await razorpay.getStarterPack(req.user) : null, // 🆕 ₹1 Starter pack (once per user)
+      requests: requests.map(formatRequest),
+    });
+  } catch (error) {
+    sendError(res, error, 'Failed to load credits');
+  }
+});
+
+router.get('/history', authMiddleware, async (req, res) => {
+  try {
+    res.json(await credits.history(req.user.id, Number(req.query.limit) || 50));
+  } catch (error) {
+    sendError(res, error, 'Failed to load credit history');
+  }
+});
+
+router.post('/request', authMiddleware, async (req, res) => {
+  try {
+    const { planId, note = '', source = 'web' } = req.body || {};
+    // 🆕 Enterprise "Request a call back" — no price, shows up in Admin → Upgrade requests
+    const settings = await credits.getSettings();
+    const pack = String(planId) === 'enterprise' && settings.enterprise.enabled
+      ? { id: 'enterprise', name: `${settings.enterprise.name} — call back`, price: 0, credits: { post: 0, image: 0, video: 0 } }
+      : await credits.findPack(String(planId || ''));
+    if (!pack) return res.status(400).json({ detail: 'That plan does not exist any more. Refresh the page.' });
+
+    // One open request per plan is enough
+    const open = await UpgradeRequest.findOne({ userId: req.user.id, planId: pack.id, status: 'pending' });
+    if (open) {
+      return res.status(409).json({ detail: `You already asked for ${pack.name}. We will contact you soon — or cancel that request first.` });
+    }
+    const pendingCount = await UpgradeRequest.countDocuments({ userId: req.user.id, status: 'pending' });
+    if (pendingCount >= 3) return res.status(429).json({ detail: 'You have 3 open requests. Please wait for us to process them.' });
+
+    const request = await UpgradeRequest.create({
+      id: uuidv4(),
+      userId: req.user.id,
+      userName: req.user.name || '',
+      userEmail: req.user.email || '',
+      planId: pack.id,
+      planName: pack.name,
+      price: pack.price,
+      credits: pack.credits,
+      note: String(note).slice(0, 500),
+      source: source === 'app' ? 'app' : 'web',
+      status: 'pending',
+      createdAt: new Date(),
+    });
+    logger.info('💳', `Upgrade request: ${req.user.email} → ${pack.name} (₹${pack.price})`);
+    res.status(201).json(formatRequest(request));
+  } catch (error) {
+    sendError(res, error, 'Failed to send the request');
+  }
+});
+
+router.post('/request/:id/cancel', authMiddleware, async (req, res) => {
+  try {
+    const request = await UpgradeRequest.findOneAndUpdate(
+      { id: req.params.id, userId: req.user.id, status: 'pending' },
+      { $set: { status: 'cancelled', handledAt: new Date() } },
+      { new: true }
+    );
+    if (!request) return res.status(404).json({ detail: 'Request not found or already handled.' });
+    res.json(formatRequest(request));
+  } catch (error) {
+    sendError(res, error, 'Failed to cancel the request');
+  }
+});
+
+module.exports = router;
 </file>
 
 <file path="backend/routes/scheduler.js">
@@ -40288,274 +40457,6 @@ module.exports = {
 };
 </file>
 
-<file path="backend/services/razorpayService.js">
-// services/razorpayService.js
-// ─────────────────────────────────────────────────────────────────────────────
-// Razorpay checkout for plans and top-ups on the WEBSITE (not used by the Android app).
-//
-// backend/.env
-//   RAZORPAY_KEY_ID=rzp_live_xxxxxxxx           Dashboard → Account & Settings → API Keys
-//   RAZORPAY_KEY_SECRET=xxxxxxxxxxxxxxxx
-//   RAZORPAY_WEBHOOK_SECRET=any-long-random-text  (Dashboard → Webhooks → same secret)
-//
-// Flow: website asks for an order → Razorpay checkout opens → the customer pays →
-// the website sends the signed result to /api/payments/verify → credits are added.
-// The webhook (payment.captured / order.paid) adds the credits too if the customer
-// closed the browser before that last step. Credits are added exactly once.
-// Uses Razorpay's REST API through axios — no extra npm package needed.
-//
-// 🆕 DUMMY (TEST) PAYMENTS — no money moves, credits are added like a real payment:
-//   PAYMENT_MODE=dummy                    everyone sees the test checkout (test server only!)
-//   DUMMY_PAYMENT_EMAILS=a@x.com,b@y.com  only these users (and admins) see "Test payment"
-// Dummy payments are marked gateway "dummy" and never count as revenue in Admin.
-// ─────────────────────────────────────────────────────────────────────────────
-const crypto         = require('crypto');
-const axios          = require('axios');
-const { v4: uuidv4 } = require('uuid');
-const Payment        = require('../models/Payment');
-const credits        = require('./creditService');
-const logger         = require('../utils/logger');
-
-const API = 'https://api.razorpay.com/v1';
-
-const keyId = () => String(process.env.RAZORPAY_KEY_ID || '').trim();
-const keySecret = () => String(process.env.RAZORPAY_KEY_SECRET || '').trim();
-const isEnabled = () => Boolean(keyId() && keySecret());
-
-const fail = (message, status = 400) => {
-  const err = new Error(message);
-  err.status = status;
-  err.own = true;
-  return err;
-};
-
-const client = () => axios.create({
-  baseURL: API,
-  auth: { username: keyId(), password: keySecret() },
-  timeout: 20000,
-});
-
-const apiMessage = (error) => error.response?.data?.error?.description || error.message;
-
-const safeEqual = (a, b) => {
-  const x = Buffer.from(String(a || ''), 'utf8');
-  const y = Buffer.from(String(b || ''), 'utf8');
-  return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y);
-};
-
-const hmac = (secret, text) => crypto.createHmac('sha256', secret).update(text).digest('hex');
-
-// What the customer pays for a plan (in paise), with GST on top if you set it in Admin
-const amountFor = (price, gstPercent) => Math.round(Number(price) * (1 + (Number(gstPercent) || 0) / 100) * 100);
-
-// ── ₹1 test plan: a REAL Razorpay payment of ₹1 to check the whole flow ──────
-// Shown only to admins and to emails in RUPEE_TEST_EMAILS (comma-separated, .env).
-// Money really moves (₹1 + GST if you add GST), credits are added and a normal invoice is made.
-// Refund it from the Razorpay dashboard if you like.
-const RUPEE_TEST_PACK = {
-  id: 'rupee_test', name: '₹1 payment test', price: 1, period: 'once', kind: 'topup', highlight: false,
-  credits: { post: 1, image: 0, video: 0 },
-  features: ['Real Razorpay payment of ₹1', 'Adds 1 AI post credit', 'Creates a real invoice'],
-};
-const rupeeTestEmails = () => String(process.env.RUPEE_TEST_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
-const canRupeeTest = (user) => Boolean(user) && isEnabled()
-  && (credits.isAdmin(user) || rupeeTestEmails().includes(String(user.email || '').toLowerCase()));
-const getRupeeTestPack = (user) => (canRupeeTest(user) ? RUPEE_TEST_PACK : null);
-
-// ── 1. Create an order ───────────────────────────────────────────────────────
-const createOrder = async (user, packId) => {
-  if (!isEnabled()) throw fail('Online payment is not set up yet. Please contact us.', 503);
-  if (String(packId) === RUPEE_TEST_PACK.id) await credits.loadAdmins();
-  const pack = String(packId) === RUPEE_TEST_PACK.id ? getRupeeTestPack(user) : await credits.findPack(String(packId || ''));
-  if (!pack) throw fail('That plan does not exist any more. Refresh the page.');
-  if (!pack.price || pack.price < 1) throw fail('This plan has no price set.');
-
-  const { gstPercent = 0 } = await credits.getSettings();
-  const amount = amountFor(pack.price, gstPercent);
-  const receipt = `sh_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`; // max 40 chars
-
-  let order;
-  try {
-    ({ data: order } = await client().post('/orders', {
-      amount,
-      currency: 'INR',
-      receipt,
-      payment_capture: 1,
-      notes: { userId: user.id, email: user.email || '', packId: pack.id, packName: pack.name },
-    }));
-  } catch (error) {
-    logger.error('Razorpay order failed', apiMessage(error));
-    throw fail(error.response?.status === 401 ? 'Razorpay keys are wrong. Check backend/.env.' : `Payment could not start: ${apiMessage(error)}`, 502);
-  }
-
-  await Payment.create({
-    id: uuidv4(),
-    userId: user.id,
-    userName: user.name || '',
-    userEmail: user.email || '',
-    packId: pack.id,
-    packName: pack.name,
-    packKind: pack.kind,
-    price: pack.price,
-    gstPercent,
-    amount,
-    credits: pack.credits,
-    razorpayOrderId: order.id,
-    status: 'created',
-    createdAt: new Date(),
-  });
-
-  return {
-    keyId: keyId(),
-    orderId: order.id,
-    amount,
-    currency: 'INR',
-    packName: pack.name,
-    description: `${pack.name} — SocialJug AI credits`,
-  };
-};
-
-// ── 2. Add credits (once) ────────────────────────────────────────────────────
-const fulfil = async (orderId, { paymentId, method = null, via }) => {
-  // Claim the payment: only the first caller (checkout OR webhook) moves it to "paid"
-  const payment = await Payment.findOneAndUpdate(
-    { razorpayOrderId: orderId, status: { $ne: 'paid' } },
-    { $set: { status: 'paid', razorpayPaymentId: paymentId, method, paidVia: via, paidAt: new Date(), error: '' } },
-    { new: true }
-  );
-  if (!payment) return { alreadyDone: true, payment: await Payment.findOne({ razorpayOrderId: orderId }) };
-
-  await credits.addCredits(payment.userId, payment.credits, {
-    type: payment.packKind === 'topup' ? 'topup' : 'plan',
-    note: `${payment.packName} — paid ₹${(payment.amount / 100).toLocaleString('en-IN')} (${payment.gateway === 'dummy' ? 'TEST payment' : 'Razorpay'} ${paymentId})`,
-    plan: payment.packKind === 'plan' ? payment.packId : null,
-  });
-  logger.success(`💳 Razorpay: ${payment.userEmail} paid ₹${payment.amount / 100} for ${payment.packName} (${via})`);
-  // 🆕 Number the invoice right away (never blocks the payment)
-  require('./invoiceService').ensureInvoice(payment.toObject ? payment.toObject() : payment).catch((e) => logger.error('🧾 Invoice number failed:', e.message));
-  return { alreadyDone: false, payment };
-};
-
-// ── 3. Checkout finished in the browser ──────────────────────────────────────
-const verifyCheckout = async (user, { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = {}) => {
-  if (!isEnabled()) throw fail('Online payment is not set up.', 503);
-  if (!orderId || !paymentId || !signature) throw fail('Payment details are missing.');
-
-  const payment = await Payment.findOne({ razorpayOrderId: orderId, userId: user.id });
-  if (!payment) throw fail('Payment not found.', 404);
-
-  // Razorpay signs "order_id|payment_id" with your key secret — proves the payment is real
-  if (!safeEqual(hmac(keySecret(), `${orderId}|${paymentId}`), signature)) {
-    await Payment.updateOne({ id: payment.id, status: 'created' }, { $set: { error: 'Signature mismatch' } });
-    throw fail('Payment could not be verified. If money was taken, it will be refunded or added automatically — contact us.', 400);
-  }
-
-  // Double-check with Razorpay that the money is really there and the amount matches
-  let method = null;
-  try {
-    const { data } = await client().get(`/payments/${encodeURIComponent(paymentId)}`);
-    method = data.method || null;
-    if (data.order_id !== orderId || Number(data.amount) !== payment.amount || !['captured', 'authorized'].includes(data.status)) {
-      throw fail(`Payment is ${data.status}. Credits will be added as soon as Razorpay confirms it.`, 409);
-    }
-  } catch (error) {
-    if (error.own) throw error;
-    logger.error('Razorpay payment check failed', apiMessage(error)); // signature was valid → still fulfil
-  }
-
-  return fulfil(orderId, { paymentId, method, via: 'checkout' });
-};
-
-// ── 4. Webhook (backup if the browser closed) ────────────────────────────────
-// Mounted in server.js BEFORE express.json(), so req.body is the raw Buffer
-const handleWebhook = async (req, res) => {
-  const secret = String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
-  if (!secret) return res.status(503).json({ detail: 'Webhook secret not set' });
-
-  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
-  if (!safeEqual(hmac(secret, raw), req.get('x-razorpay-signature'))) {
-    logger.error('Razorpay webhook', 'Invalid signature');
-    return res.status(400).json({ detail: 'Invalid signature' });
-  }
-
-  try {
-    const event = JSON.parse(raw.toString('utf8'));
-    const entity = event?.payload?.payment?.entity;
-    if (['payment.captured', 'order.paid'].includes(event.event) && entity?.order_id) {
-      const payment = await Payment.findOne({ razorpayOrderId: entity.order_id });
-      if (payment && Number(entity.amount) === payment.amount) {
-        await fulfil(entity.order_id, { paymentId: entity.id, method: entity.method || null, via: 'webhook' });
-      }
-    } else if (event.event === 'payment.failed' && entity?.order_id) {
-      await Payment.updateOne(
-        { razorpayOrderId: entity.order_id, status: 'created' },
-        { $set: { status: 'failed', error: String(entity.error_description || 'Payment failed').slice(0, 300) } }
-      );
-    }
-    res.json({ ok: true });
-  } catch (error) {
-    logger.error('Razorpay webhook failed', error.message);
-    res.status(500).json({ detail: 'Webhook error' }); // Razorpay retries
-  }
-};
-
-// ── 5. Dummy (test) payments ─────────────────────────────────────────────────
-const dummyForEveryone = () => String(process.env.PAYMENT_MODE || '').toLowerCase().trim() === 'dummy';
-const dummyEmails = () => String(process.env.DUMMY_PAYMENT_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
-const canUseDummy = (user) => dummyForEveryone()
-  || credits.isAdmin(user)
-  || dummyEmails().includes(String(user?.email || '').toLowerCase());
-
-const createDummyOrder = async (user, packId) => {
-  if (!canUseDummy(user)) throw fail('Test payments are not switched on for your account.', 403);
-  const pack = await credits.findPack(String(packId || ''));
-  if (!pack) throw fail('That plan does not exist any more. Refresh the page.');
-  const { gstPercent = 0 } = await credits.getSettings();
-  const amount = amountFor(pack.price, gstPercent);
-  const orderId = `dummy_order_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-  await Payment.create({
-    id: uuidv4(),
-    userId: user.id,
-    userName: user.name || '',
-    userEmail: user.email || '',
-    packId: pack.id,
-    packName: pack.name,
-    packKind: pack.kind,
-    price: pack.price,
-    gstPercent,
-    amount,
-    credits: pack.credits,
-    gateway: 'dummy',
-    razorpayOrderId: orderId,
-    status: 'created',
-    createdAt: new Date(),
-  });
-  return { orderId, amount, currency: 'INR', packName: pack.name, description: `${pack.name} — TEST payment`, test: true };
-};
-
-// outcome: 'success' adds the credits, 'failed' marks the payment failed
-const completeDummy = async (user, { orderId, outcome = 'success', method = 'upi' } = {}) => {
-  if (!canUseDummy(user)) throw fail('Test payments are not switched on for your account.', 403);
-  const payment = await Payment.findOne({ razorpayOrderId: String(orderId || ''), userId: user.id, gateway: 'dummy' });
-  if (!payment) throw fail('Test payment not found.', 404);
-  if (outcome !== 'success') {
-    await Payment.updateOne({ id: payment.id, status: 'created' }, { $set: { status: 'failed', error: 'Test payment failed (simulated)' } });
-    throw fail('Payment failed (simulated). No money was taken.', 402);
-  }
-  const paymentId = `dummy_pay_${crypto.randomBytes(6).toString('hex')}`;
-  return fulfil(payment.razorpayOrderId, { paymentId, method: `test-${String(method).slice(0, 20)}`, via: 'dummy' });
-};
-
-const getPublicConfig = (user = null) => ({
-  enabled: isEnabled() && !dummyForEveryone(),
-  keyId: isEnabled() ? keyId() : null,
-  dummy: Boolean(user) && canUseDummy(user),
-  dummyOnly: dummyForEveryone(),
-});
-
-module.exports = { isEnabled, getPublicConfig, getRupeeTestPack, RUPEE_TEST_PACK, amountFor, createOrder, verifyCheckout, handleWebhook, createDummyOrder, completeDummy };
-</file>
-
 <file path="backend/services/trendsService.js">
 // services/trendsService.js
 // ─────────────────────────────────────────────────────────────────────────────
@@ -41215,6 +41116,338 @@ export default function Register() {
 }
 </file>
 
+<file path="backend/services/razorpayService.js">
+// services/razorpayService.js
+// ─────────────────────────────────────────────────────────────────────────────
+// Razorpay checkout for plans and top-ups on the WEBSITE (not used by the Android app).
+//
+// backend/.env
+//   RAZORPAY_KEY_ID=rzp_live_xxxxxxxx           Dashboard → Account & Settings → API Keys
+//   RAZORPAY_KEY_SECRET=xxxxxxxxxxxxxxxx
+//   RAZORPAY_WEBHOOK_SECRET=any-long-random-text  (Dashboard → Webhooks → same secret)
+//
+// Flow: website asks for an order → Razorpay checkout opens → the customer pays →
+// the website sends the signed result to /api/payments/verify → credits are added.
+// The webhook (payment.captured / order.paid) adds the credits too if the customer
+// closed the browser before that last step. Credits are added exactly once.
+// Uses Razorpay's REST API through axios — no extra npm package needed.
+//
+// 🆕 DUMMY (TEST) PAYMENTS — no money moves, credits are added like a real payment:
+//   PAYMENT_MODE=dummy                    everyone sees the test checkout (test server only!)
+//   DUMMY_PAYMENT_EMAILS=a@x.com,b@y.com  only these users (and admins) see "Test payment"
+// Dummy payments are marked gateway "dummy" and never count as revenue in Admin.
+// ─────────────────────────────────────────────────────────────────────────────
+const crypto         = require('crypto');
+const axios          = require('axios');
+const { v4: uuidv4 } = require('uuid');
+const Payment        = require('../models/Payment');
+const credits        = require('./creditService');
+const logger         = require('../utils/logger');
+
+const API = 'https://api.razorpay.com/v1';
+
+const keyId = () => String(process.env.RAZORPAY_KEY_ID || '').trim();
+const keySecret = () => String(process.env.RAZORPAY_KEY_SECRET || '').trim();
+const isEnabled = () => Boolean(keyId() && keySecret());
+
+const fail = (message, status = 400) => {
+  const err = new Error(message);
+  err.status = status;
+  err.own = true;
+  return err;
+};
+
+const client = () => axios.create({
+  baseURL: API,
+  auth: { username: keyId(), password: keySecret() },
+  timeout: 20000,
+});
+
+const apiMessage = (error) => error.response?.data?.error?.description || error.message;
+
+const safeEqual = (a, b) => {
+  const x = Buffer.from(String(a || ''), 'utf8');
+  const y = Buffer.from(String(b || ''), 'utf8');
+  return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y);
+};
+
+const hmac = (secret, text) => crypto.createHmac('sha256', secret).update(text).digest('hex');
+
+// What the customer pays for a plan (in paise), with GST on top if you set it in Admin
+const amountFor = (price, gstPercent) => Math.round(Number(price) * (1 + (Number(gstPercent) || 0) / 100) * 100);
+
+// ── ₹1 Starter pack — open to every user, once per account ─────────────────
+// A real Razorpay payment of ₹1 (+ GST if set) that adds 1 post, 1 image and 1 video credit.
+// Switch it off with STARTER_PACK=off in backend/.env.
+const STARTER_PACK = {
+  id: 'starter_1', name: 'Starter pack', price: 1, period: 'once', kind: 'topup', highlight: true,
+  credits: { post: 1, image: 1, video: 1 },
+  features: ['1 AI post credit', '1 AI image credit', '1 AI video credit', 'GST invoice'],
+};
+const starterOn = () => String(process.env.STARTER_PACK || 'on').toLowerCase().trim() !== 'off';
+const starterUsed = async (userId) => Boolean(await Payment.exists({ userId, packId: STARTER_PACK.id, status: 'paid' }));
+
+// For GET /api/credits: the pack plus whether this user already bought it
+const getStarterPack = async (user) => {
+  if (!user || !starterOn()) return null;
+  return { ...STARTER_PACK, used: await starterUsed(user.id) };
+};
+
+// Any pack a user may buy: the starter pack or one from Admin → Plans
+const resolvePack = async (user, packId) => {
+  const id = String(packId || '');
+  if (id === STARTER_PACK.id) {
+    if (!starterOn()) throw fail('The Starter pack is not available right now.');
+    if (await starterUsed(user.id)) throw fail('You have already used the ₹1 Starter pack. Please pick another plan.', 409);
+    return STARTER_PACK;
+  }
+  const pack = await credits.findPack(id);
+  if (!pack) throw fail('That plan does not exist any more. Refresh the page.');
+  if (!pack.price || pack.price < 1) throw fail('This plan has no price set.');
+  return pack;
+};
+
+// Billing details are required BEFORE any payment, and are frozen on the order
+const requireBillTo = async (user) => {
+  const invoices = require('./invoiceService');
+  const b = await invoices.getBilling(user.id);
+  if (!b.complete) {
+    throw Object.assign(fail('Please fill in your billing details (name, address, city, state and PIN code) before paying — they go on your invoice.'), { code: 'BILLING_REQUIRED' });
+  }
+  const { complete, ...billTo } = b; // eslint-disable-line no-unused-vars
+  return billTo;
+};
+
+// Price breakdown shown before paying (same maths as the invoice)
+const quote = async (user, packId, previewState = '') => {
+  const invoices = require('./invoiceService');
+  const pack = await resolvePack(user, packId);
+  const { gstPercent = 0 } = await credits.getSettings();
+  const amount = amountFor(pack.price, gstPercent);
+  const [seller, billing] = await Promise.all([invoices.getSeller(), invoices.getBilling(user.id)]);
+  const state = String(previewState || billing.state || '').slice(0, 60);
+  const t = invoices.compute({ amount, price: pack.price, gstPercent, billTo: { state } }, seller);
+  const r = (paise) => Math.round(paise) / 100;
+  return {
+    pack: { id: pack.id, name: pack.name, kind: pack.kind, credits: pack.credits },
+    price: pack.price, gstPercent,
+    taxable: r(t.taxable), cgst: r(t.cgst), sgst: r(t.sgst), igst: r(t.igst), rate: t.rate, gstShown: t.gstShown, intra: t.intra,
+    total: r(t.total), amount,
+    seller: { name: seller.legalName || seller.name || '', gstin: seller.gstin || '', state: seller.state || '' },
+    billingComplete: billing.complete,
+  };
+};
+
+// Invoice details returned to the browser right after a payment
+const invoiceFor = async (payment) => {
+  if (!payment) return null;
+  try {
+    const p = await require('./invoiceService').ensureInvoice(payment.toObject ? payment.toObject() : payment);
+    return p?.invoiceNo ? { id: p.id, invoiceNo: p.invoiceNo, invoiceDate: p.invoiceDate, amount: p.amount / 100, packName: p.packName, gateway: p.gateway } : null;
+  } catch (e) {
+    logger.error('🧾 Invoice number failed:', e.message);
+    return null;
+  }
+};
+
+// ── 1. Create an order ───────────────────────────────────────────────────────
+const createOrder = async (user, packId) => {
+  if (!isEnabled()) throw fail('Online payment is not set up yet. Please contact us.', 503);
+  const pack = await resolvePack(user, packId);
+  const billTo = await requireBillTo(user);
+
+  const { gstPercent = 0 } = await credits.getSettings();
+  const amount = amountFor(pack.price, gstPercent);
+  const receipt = `sh_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`; // max 40 chars
+
+  let order;
+  try {
+    ({ data: order } = await client().post('/orders', {
+      amount,
+      currency: 'INR',
+      receipt,
+      payment_capture: 1,
+      notes: { userId: user.id, email: user.email || '', packId: pack.id, packName: pack.name },
+    }));
+  } catch (error) {
+    logger.error('Razorpay order failed', apiMessage(error));
+    throw fail(error.response?.status === 401 ? 'Razorpay keys are wrong. Check backend/.env.' : `Payment could not start: ${apiMessage(error)}`, 502);
+  }
+
+  await Payment.create({
+    id: uuidv4(),
+    userId: user.id,
+    userName: user.name || '',
+    userEmail: user.email || '',
+    packId: pack.id,
+    packName: pack.name,
+    packKind: pack.kind,
+    price: pack.price,
+    gstPercent,
+    amount,
+    credits: pack.credits,
+    razorpayOrderId: order.id,
+    billTo,                       // frozen now — the invoice uses exactly these details
+    status: 'created',
+    createdAt: new Date(),
+  });
+
+  return {
+    keyId: keyId(),
+    orderId: order.id,
+    amount,
+    currency: 'INR',
+    packName: pack.name,
+    phone: billTo.phone || '',
+    description: `${pack.name} — SocialJug AI credits`,
+  };
+};
+
+// ── 2. Add credits (once) ────────────────────────────────────────────────────
+const fulfil = async (orderId, { paymentId, method = null, via }) => {
+  // Claim the payment: only the first caller (checkout OR webhook) moves it to "paid"
+  const payment = await Payment.findOneAndUpdate(
+    { razorpayOrderId: orderId, status: { $ne: 'paid' } },
+    { $set: { status: 'paid', razorpayPaymentId: paymentId, method, paidVia: via, paidAt: new Date(), error: '' } },
+    { new: true }
+  );
+  if (!payment) {
+    const done = await Payment.findOne({ razorpayOrderId: orderId });
+    return { alreadyDone: true, payment: done, invoice: await invoiceFor(done) };
+  }
+
+  await credits.addCredits(payment.userId, payment.credits, {
+    type: payment.packKind === 'topup' ? 'topup' : 'plan',
+    note: `${payment.packName} — paid ₹${(payment.amount / 100).toLocaleString('en-IN')} (${payment.gateway === 'dummy' ? 'TEST payment' : 'Razorpay'} ${paymentId})`,
+    plan: payment.packKind === 'plan' ? payment.packId : null,
+  });
+  logger.success(`💳 Razorpay: ${payment.userEmail} paid ₹${payment.amount / 100} for ${payment.packName} (${via})`);
+  // Number the invoice now, so the browser gets it in the same response (a failure never blocks the payment)
+  const invoice = await invoiceFor(payment);
+  return { alreadyDone: false, payment, invoice };
+};
+
+// ── 3. Checkout finished in the browser ──────────────────────────────────────
+const verifyCheckout = async (user, { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = {}) => {
+  if (!isEnabled()) throw fail('Online payment is not set up.', 503);
+  if (!orderId || !paymentId || !signature) throw fail('Payment details are missing.');
+
+  const payment = await Payment.findOne({ razorpayOrderId: orderId, userId: user.id });
+  if (!payment) throw fail('Payment not found.', 404);
+
+  // Razorpay signs "order_id|payment_id" with your key secret — proves the payment is real
+  if (!safeEqual(hmac(keySecret(), `${orderId}|${paymentId}`), signature)) {
+    await Payment.updateOne({ id: payment.id, status: 'created' }, { $set: { error: 'Signature mismatch' } });
+    throw fail('Payment could not be verified. If money was taken, it will be refunded or added automatically — contact us.', 400);
+  }
+
+  // Double-check with Razorpay that the money is really there and the amount matches
+  let method = null;
+  try {
+    const { data } = await client().get(`/payments/${encodeURIComponent(paymentId)}`);
+    method = data.method || null;
+    if (data.order_id !== orderId || Number(data.amount) !== payment.amount || !['captured', 'authorized'].includes(data.status)) {
+      throw fail(`Payment is ${data.status}. Credits will be added as soon as Razorpay confirms it.`, 409);
+    }
+  } catch (error) {
+    if (error.own) throw error;
+    logger.error('Razorpay payment check failed', apiMessage(error)); // signature was valid → still fulfil
+  }
+
+  return fulfil(orderId, { paymentId, method, via: 'checkout' });
+};
+
+// ── 4. Webhook (backup if the browser closed) ────────────────────────────────
+// Mounted in server.js BEFORE express.json(), so req.body is the raw Buffer
+const handleWebhook = async (req, res) => {
+  const secret = String(process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+  if (!secret) return res.status(503).json({ detail: 'Webhook secret not set' });
+
+  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
+  if (!safeEqual(hmac(secret, raw), req.get('x-razorpay-signature'))) {
+    logger.error('Razorpay webhook', 'Invalid signature');
+    return res.status(400).json({ detail: 'Invalid signature' });
+  }
+
+  try {
+    const event = JSON.parse(raw.toString('utf8'));
+    const entity = event?.payload?.payment?.entity;
+    if (['payment.captured', 'order.paid'].includes(event.event) && entity?.order_id) {
+      const payment = await Payment.findOne({ razorpayOrderId: entity.order_id });
+      if (payment && Number(entity.amount) === payment.amount) {
+        await fulfil(entity.order_id, { paymentId: entity.id, method: entity.method || null, via: 'webhook' });
+      }
+    } else if (event.event === 'payment.failed' && entity?.order_id) {
+      await Payment.updateOne(
+        { razorpayOrderId: entity.order_id, status: 'created' },
+        { $set: { status: 'failed', error: String(entity.error_description || 'Payment failed').slice(0, 300) } }
+      );
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    logger.error('Razorpay webhook failed', error.message);
+    res.status(500).json({ detail: 'Webhook error' }); // Razorpay retries
+  }
+};
+
+// ── 5. Dummy (test) payments ─────────────────────────────────────────────────
+const dummyForEveryone = () => String(process.env.PAYMENT_MODE || '').toLowerCase().trim() === 'dummy';
+const dummyEmails = () => String(process.env.DUMMY_PAYMENT_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
+const canUseDummy = (user) => dummyForEveryone()
+  || credits.isAdmin(user)
+  || dummyEmails().includes(String(user?.email || '').toLowerCase());
+
+const createDummyOrder = async (user, packId) => {
+  if (!canUseDummy(user)) throw fail('Test payments are not switched on for your account.', 403);
+  const pack = await resolvePack(user, packId);
+  const billTo = await requireBillTo(user);
+  const { gstPercent = 0 } = await credits.getSettings();
+  const amount = amountFor(pack.price, gstPercent);
+  const orderId = `dummy_order_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  await Payment.create({
+    id: uuidv4(),
+    userId: user.id,
+    userName: user.name || '',
+    userEmail: user.email || '',
+    packId: pack.id,
+    packName: pack.name,
+    packKind: pack.kind,
+    price: pack.price,
+    gstPercent,
+    amount,
+    credits: pack.credits,
+    gateway: 'dummy',
+    razorpayOrderId: orderId,
+    billTo,
+    status: 'created',
+    createdAt: new Date(),
+  });
+  return { orderId, amount, currency: 'INR', packName: pack.name, description: `${pack.name} — TEST payment`, test: true };
+};
+
+// outcome: 'success' adds the credits, 'failed' marks the payment failed
+const completeDummy = async (user, { orderId, outcome = 'success', method = 'upi' } = {}) => {
+  if (!canUseDummy(user)) throw fail('Test payments are not switched on for your account.', 403);
+  const payment = await Payment.findOne({ razorpayOrderId: String(orderId || ''), userId: user.id, gateway: 'dummy' });
+  if (!payment) throw fail('Test payment not found.', 404);
+  if (outcome !== 'success') {
+    await Payment.updateOne({ id: payment.id, status: 'created' }, { $set: { status: 'failed', error: 'Test payment failed (simulated)' } });
+    throw fail('Payment failed (simulated). No money was taken.', 402);
+  }
+  const paymentId = `dummy_pay_${crypto.randomBytes(6).toString('hex')}`;
+  return fulfil(payment.razorpayOrderId, { paymentId, method: `test-${String(method).slice(0, 20)}`, via: 'dummy' });
+};
+
+const getPublicConfig = (user = null) => ({
+  enabled: isEnabled() && !dummyForEveryone(),
+  keyId: isEnabled() ? keyId() : null,
+  dummy: Boolean(user) && canUseDummy(user),
+  dummyOnly: dummyForEveryone(),
+});
+
+module.exports = { isEnabled, getPublicConfig, getStarterPack, STARTER_PACK, quote, amountFor, createOrder, verifyCheckout, handleWebhook, createDummyOrder, completeDummy };
+</file>
+
 <file path="frontend/src/components/layout/Sidebar.jsx">
 import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
@@ -41447,6 +41680,141 @@ export const Sidebar = ({
 export default Sidebar;
 </file>
 
+<file path="frontend/src/App.js">
+import React, { Suspense, useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
+import { Toaster } from 'sonner';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { AccountsProvider } from './context/AccountsContext';
+import './App.css';
+
+import { RouteFallback } from './components/common/RouteFallback';
+
+// Pages — each one is loaded on demand (see routes/lazyPages.js)
+import {
+  Login, Register, Dashboard, Accounts, Posts, AddPost, EditPost, Scheduler,
+  Inbox, Analytics, AIAgent, Credits, Admin, Invoices, PrivacyPolicy, TermsAndConditions, preloadAppPages,
+  Home, About, Features, Pricing, BookDemo,
+} from './routes/lazyPages';
+
+// Protected Route Component
+const ProtectedRoute = ({ children }) => {
+  const { isAuthenticated, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="w-10 h-10 border-4 border-slate-200 border-t-indigo-600 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <Suspense fallback={<RouteFallback />}>{children}</Suspense>;
+};
+
+// Public Route Component
+const PublicRoute = ({ children }) => {
+  const { isAuthenticated, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="w-10 h-10 border-4 border-slate-200 border-t-indigo-600 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return <Suspense fallback={<RouteFallback withShell={false} />}>{children}</Suspense>;
+};
+
+// Website pages anyone can read, signed in or not
+const SiteRoute = ({ children }) => (
+  <Suspense fallback={<RouteFallback withShell={false} />}>{children}</Suspense>
+);
+
+// Warm the other app pages once the user is signed in and the browser is idle
+const PreloadWhenSignedIn = () => {
+  const { isAuthenticated } = useAuth();
+  useEffect(() => { if (isAuthenticated) preloadAppPages(); }, [isAuthenticated]);
+  return null;
+};
+
+function AppRoutes() {
+  return (
+    <Routes>
+      {/* Public website. "/" sends signed-in users to their dashboard */}
+      <Route path="/" element={<PublicRoute><Home /></PublicRoute>} />
+      <Route path="/about" element={<SiteRoute><About /></SiteRoute>} />
+      <Route path="/features" element={<SiteRoute><Features /></SiteRoute>} />
+      <Route path="/pricing" element={<SiteRoute><Pricing /></SiteRoute>} />
+      <Route path="/book-demo" element={<SiteRoute><BookDemo /></SiteRoute>} />
+
+      {/* Public Routes */}
+      <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
+      <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
+      <Route path="/privacy-policy" element={<PublicRoute><PrivacyPolicy/></PublicRoute>} />
+      <Route path="/terms-condition" element={<PublicRoute><TermsAndConditions/></PublicRoute>} />
+
+      {/* Protected Routes */}
+      <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+      <Route path="/accounts" element={<ProtectedRoute><Accounts /></ProtectedRoute>} />
+      <Route path="/posts" element={<ProtectedRoute><Posts /></ProtectedRoute>} />
+      <Route path="/posts/new" element={<ProtectedRoute><AddPost /></ProtectedRoute>} />
+      <Route path="/posts/:id/edit" element={<ProtectedRoute><EditPost /></ProtectedRoute>} />
+      <Route path="/scheduler" element={<ProtectedRoute><Scheduler /></ProtectedRoute>} />
+      <Route path="/inbox" element={<ProtectedRoute><Inbox /></ProtectedRoute>} />
+      <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
+      <Route path="/agent" element={<ProtectedRoute><AIAgent /></ProtectedRoute>} />
+      <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
+      <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
+      <Route path="/invoices" element={<ProtectedRoute><Invoices /></ProtectedRoute>} />
+
+      {/* Redirects */}
+      <Route path="*" element={<Navigate to="/login" replace />} />
+    </Routes>
+  );
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <AccountsProvider>
+          <MotionConfig reducedMotion="user">
+            <AppRoutes />
+          </MotionConfig>
+          <PreloadWhenSignedIn />
+          <Toaster
+            position="top-right"
+            toastOptions={{
+              style: {
+                background: 'white',
+                border: '1px solid #E2E8F0',
+                borderRadius: '1rem',
+                padding: '1rem',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+              },
+              className: 'font-body',
+            }}
+          />
+        </AccountsProvider>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
+
+export default App;
+</file>
+
 <file path="frontend/src/pages/Credits.jsx">
 // pages/Credits.jsx
 // ─────────────────────────────────────────────────────────────────────────────
@@ -41460,6 +41828,7 @@ import { Link } from 'react-router-dom';
 import { Check, Crown, FileText, Image as ImageIcon, Loader2, Sparkles, Video, X, Zap, Clock, CreditCard, Smartphone, Landmark, FlaskConical, Building2, Phone, Mail, MessageCircle } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { PageHeader } from '../components/layout/PageHeader';
+import { CheckoutDialog, PaymentReceipt } from '../components/credits/CheckoutDialog';
 import { creditsAPI, paymentsAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
@@ -41621,6 +41990,9 @@ const METHODS = [
 const DummyCheckout = ({ order, onResult, onClose }) => {
   const [method, setMethod] = useState('upi');
   const [busy, setBusy] = useState(null);
+  const [checkout, setCheckout] = useState(null); // 🆕 { pack, test } — billing details + price before paying
+  const [receipt, setReceipt] = useState(null);   // 🆕 invoice shown right after paying
+  const closeCheckout = useCallback(() => setCheckout(null), []);
   const finish = async (outcome) => {
     setBusy(outcome);
     await onResult(outcome, method);
@@ -41757,7 +42129,7 @@ const Credits = () => {
   useEffect(() => { load(); loadPayments(); }, [load, loadPayments]);
 
   // 🆕 Dummy (test) payment
-  const testPay = async (pack) => {
+  const testPayNow = async (pack) => {
     setBusy(pack.id);
     try {
       const { data: order } = await paymentsAPI.dummyOrder(pack.id);
@@ -41772,8 +42144,8 @@ const Credits = () => {
   const finishTest = async (outcome, method) => {
     try {
       const { data: done } = await paymentsAPI.dummyComplete({ orderId: testOrder.orderId, outcome, method });
-      toast.success(`Test payment successful — ${done.packName} credits added!`);
       setTestOrder(null);
+      setReceipt({ test: true, packName: done.packName, paymentId: done.paymentId, invoice: done.invoice });
     } catch (error) {
       toast.error(errorText(error, 'Test payment failed.'));
       if (outcome === 'failed') setTestOrder(null);
@@ -41784,7 +42156,7 @@ const Credits = () => {
   };
 
   // 🆕 Razorpay checkout
-  const pay = async (pack) => {
+  const payNow = async (pack) => {
     setBusy(pack.id);
     try {
       if (!(await loadRazorpay())) throw new Error('Could not load Razorpay. Check your internet connection and try again.');
@@ -41797,12 +42169,12 @@ const Credits = () => {
           currency: order.currency,
           name: 'SocialJug',
           description: order.description,
-          prefill: { name: user?.name || '', email: user?.email || '' },
+          prefill: { name: user?.name || '', email: user?.email || '', contact: order.phone || '' },
           theme: { color: '#6366F1' },
           handler: async (result) => {
             try {
               const { data: done } = await paymentsAPI.verify(result);
-              toast.success(`Payment received — ${done.packName || pack.name} credits added!`);
+              setReceipt({ packName: done.packName || pack.name, paymentId: done.paymentId, invoice: done.invoice });
             } catch (error) {
               toast.error(errorText(error, 'Payment done, but we could not confirm it yet. Your credits will appear in a few minutes.'));
             } finally {
@@ -41823,6 +42195,15 @@ const Credits = () => {
     } finally {
       setBusy(null);
     }
+  };
+
+  // Every purchase starts with billing details + price summary, then pays
+  const pay = (pack) => setCheckout({ pack, test: false });
+  const testPay = (pack) => setCheckout({ pack, test: true });
+  const confirmCheckout = (pack) => {
+    const test = checkout?.test;
+    setCheckout(null);
+    if (test) testPayNow(pack); else payNow(pack);
   };
 
   const openHistory = async () => {
@@ -41945,23 +42326,41 @@ const Credits = () => {
         </>
       )}
 
-      {/* 🆕 ₹1 real payment test — admins / RUPEE_TEST_EMAILS only */}
-      {data.rupeeTest && online && (
-        <section className="mt-8 sm:mt-10 rounded-2xl border border-dashed border-indigo-300 bg-indigo-50/50 p-5 sm:p-6">
+      {/* 🆕 ₹1 Starter pack — every user, once */}
+      {data.starter && (online || canTest) && (
+        <section className="mt-8 sm:mt-10 overflow-hidden rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-pink-50 p-5 sm:p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-700"><FlaskConical className="w-3.5 h-3.5" />Only you can see this</p>
-              <h2 className="mt-2 font-heading text-xl font-bold text-slate-900">{data.rupeeTest.name}</h2>
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white"><Sparkles className="w-3.5 h-3.5" />Try everything for ₹{data.starter.price}</p>
+              <h2 className="mt-2 font-heading text-xl font-bold text-slate-900">{data.starter.name}</h2>
               <p className="mt-1 max-w-xl text-sm text-slate-600">
-                A real Razorpay payment of ₹{data.rupeeTest.price}{gstPercent ? ` + ${gstPercent}% GST` : ''} to check checkout, credits and invoice end to end. Adds 1 AI post credit. You can refund it from the Razorpay dashboard.
+                1 AI post, 1 AI image and 1 AI video credit for ₹{data.starter.price}{gstPercent ? ` + ${gstPercent}% GST` : ''}, with a proper GST invoice. One per account.
               </p>
+              <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-indigo-700 ring-1 ring-indigo-100"><FileText className="w-3.5 h-3.5" />1 post</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-pink-700 ring-1 ring-pink-100"><ImageIcon className="w-3.5 h-3.5" />1 image</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-amber-800 ring-1 ring-amber-100"><Video className="w-3.5 h-3.5" />1 video</span>
+              </div>
             </div>
-            <button type="button" onClick={() => pay(data.rupeeTest)} disabled={busy === data.rupeeTest.id} className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl px-6 text-sm font-semibold text-white shadow sh-btn-gradient disabled:opacity-60">
-              {busy === data.rupeeTest.id ? <Loader2 className="w-4 h-4 animate-spin" /> : `Pay ₹${data.rupeeTest.price} with Razorpay`}
-            </button>
+            {data.starter.used ? (
+              <span className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-emerald-50 px-5 text-sm font-semibold text-emerald-700"><Check className="w-4 h-4" />Already used</span>
+            ) : (
+              <div className="flex shrink-0 flex-col items-stretch gap-2">
+                <button type="button" onClick={() => (testOnly ? testPay(data.starter) : pay(data.starter))} disabled={busy === data.starter.id}
+                  className="inline-flex h-11 items-center justify-center rounded-xl px-6 text-sm font-semibold text-white shadow sh-btn-gradient disabled:opacity-60">
+                  {busy === data.starter.id ? <Loader2 className="w-4 h-4 animate-spin" /> : `Buy for ₹${data.starter.price}`}
+                </button>
+                {canTest && !testOnly && online && (
+                  <button type="button" onClick={() => testPay(data.starter)} className="text-xs font-semibold text-amber-700 hover:text-amber-900">Test payment (no money)</button>
+                )}
+              </div>
+            )}
           </div>
         </section>
       )}
+
+      {checkout && <CheckoutDialog pack={checkout.pack} test={checkout.test} onClose={closeCheckout} onConfirm={confirmCheckout} />}
+      {receipt && <PaymentReceipt receipt={receipt} onClose={() => setReceipt(null)} />}
 
       {testOrder && <DummyCheckout order={testOrder} onResult={finishTest} onClose={() => setTestOrder(null)} />}
       {testOnly && (
@@ -42065,141 +42464,6 @@ const Credits = () => {
 };
 
 export default Credits;
-</file>
-
-<file path="frontend/src/App.js">
-import React, { Suspense, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { MotionConfig } from 'framer-motion';
-import { Toaster } from 'sonner';
-import { AuthProvider, useAuth } from './context/AuthContext';
-import { AccountsProvider } from './context/AccountsContext';
-import './App.css';
-
-import { RouteFallback } from './components/common/RouteFallback';
-
-// Pages — each one is loaded on demand (see routes/lazyPages.js)
-import {
-  Login, Register, Dashboard, Accounts, Posts, AddPost, EditPost, Scheduler,
-  Inbox, Analytics, AIAgent, Credits, Admin, Invoices, PrivacyPolicy, TermsAndConditions, preloadAppPages,
-  Home, About, Features, Pricing, BookDemo,
-} from './routes/lazyPages';
-
-// Protected Route Component
-const ProtectedRoute = ({ children }) => {
-  const { isAuthenticated, loading } = useAuth();
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="w-10 h-10 border-4 border-slate-200 border-t-indigo-600 rounded-full animate-spin" />
-      </div>
-    );
-  }
-
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
-  }
-
-  return <Suspense fallback={<RouteFallback />}>{children}</Suspense>;
-};
-
-// Public Route Component
-const PublicRoute = ({ children }) => {
-  const { isAuthenticated, loading } = useAuth();
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="w-10 h-10 border-4 border-slate-200 border-t-indigo-600 rounded-full animate-spin" />
-      </div>
-    );
-  }
-
-  if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
-  }
-
-  return <Suspense fallback={<RouteFallback withShell={false} />}>{children}</Suspense>;
-};
-
-// Website pages anyone can read, signed in or not
-const SiteRoute = ({ children }) => (
-  <Suspense fallback={<RouteFallback withShell={false} />}>{children}</Suspense>
-);
-
-// Warm the other app pages once the user is signed in and the browser is idle
-const PreloadWhenSignedIn = () => {
-  const { isAuthenticated } = useAuth();
-  useEffect(() => { if (isAuthenticated) preloadAppPages(); }, [isAuthenticated]);
-  return null;
-};
-
-function AppRoutes() {
-  return (
-    <Routes>
-      {/* Public website. "/" sends signed-in users to their dashboard */}
-      <Route path="/" element={<PublicRoute><Home /></PublicRoute>} />
-      <Route path="/about" element={<SiteRoute><About /></SiteRoute>} />
-      <Route path="/features" element={<SiteRoute><Features /></SiteRoute>} />
-      <Route path="/pricing" element={<SiteRoute><Pricing /></SiteRoute>} />
-      <Route path="/book-demo" element={<SiteRoute><BookDemo /></SiteRoute>} />
-
-      {/* Public Routes */}
-      <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
-      <Route path="/register" element={<PublicRoute><Register /></PublicRoute>} />
-      <Route path="/privacy-policy" element={<PublicRoute><PrivacyPolicy/></PublicRoute>} />
-      <Route path="/terms-condition" element={<PublicRoute><TermsAndConditions/></PublicRoute>} />
-
-      {/* Protected Routes */}
-      <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
-      <Route path="/accounts" element={<ProtectedRoute><Accounts /></ProtectedRoute>} />
-      <Route path="/posts" element={<ProtectedRoute><Posts /></ProtectedRoute>} />
-      <Route path="/posts/new" element={<ProtectedRoute><AddPost /></ProtectedRoute>} />
-      <Route path="/posts/:id/edit" element={<ProtectedRoute><EditPost /></ProtectedRoute>} />
-      <Route path="/scheduler" element={<ProtectedRoute><Scheduler /></ProtectedRoute>} />
-      <Route path="/inbox" element={<ProtectedRoute><Inbox /></ProtectedRoute>} />
-      <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
-      <Route path="/agent" element={<ProtectedRoute><AIAgent /></ProtectedRoute>} />
-      <Route path="/credits" element={<ProtectedRoute><Credits /></ProtectedRoute>} />
-      <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
-      <Route path="/invoices" element={<ProtectedRoute><Invoices /></ProtectedRoute>} />
-
-      {/* Redirects */}
-      <Route path="*" element={<Navigate to="/login" replace />} />
-    </Routes>
-  );
-}
-
-function App() {
-  return (
-    <BrowserRouter>
-      <AuthProvider>
-        <AccountsProvider>
-          <MotionConfig reducedMotion="user">
-            <AppRoutes />
-          </MotionConfig>
-          <PreloadWhenSignedIn />
-          <Toaster
-            position="top-right"
-            toastOptions={{
-              style: {
-                background: 'white',
-                border: '1px solid #E2E8F0',
-                borderRadius: '1rem',
-                padding: '1rem',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-              },
-              className: 'font-body',
-            }}
-          />
-        </AccountsProvider>
-      </AuthProvider>
-    </BrowserRouter>
-  );
-}
-
-export default App;
 </file>
 
 <file path="backend/routes/accounts.js">
@@ -47831,6 +48095,7 @@ export const creditsAPI = {
 // 🆕 Razorpay (website only)
 export const paymentsAPI = {
   createOrder: (planId) => api.post('/payments/order', { planId }),
+  quote:       (planId, state) => api.post('/payments/quote', { planId, state }), // 🆕 price + GST before paying
   verify:      (data)   => api.post('/payments/verify', data),
   list:        ()       => api.get('/payments'),
   dummyOrder:    (planId) => api.post('/payments/dummy/order', { planId }),          // 🆕 test payment
