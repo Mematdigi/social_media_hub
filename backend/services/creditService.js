@@ -55,7 +55,7 @@ const DEFAULT_SETTINGS = {
     features: ['Custom AI credits & video limits', 'Unlimited team members & brands', 'Dedicated account manager', 'Priority support & onboarding', 'Custom invoicing (GST)'],
     phone: '',
     whatsapp: '',
-    email: 'support@socialjug.com',
+    email: 'support@mematdigi.com',
   },
   paymentInstructions:
     'After you send the request, our team will contact you on your registered email with the payment details. ' +

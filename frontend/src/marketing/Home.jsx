@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { CtaBand, FeatureRow, Heading, Layout, PlanCards, Reveal, usePlans, useSeo } from './components';
 import TourPlayer from './TourPlayer';
+import MakingOf from './MakingOf';
 import { AIStudio, ChannelPicker, HeroShowcase, Marquee, PublishFlow, ScreenGallery, StudioCta } from './HomeShowcase';
 import { FAQ, INSIGHTS_FROM, MODULES, PUBLISH_TO } from './content';
 import { BRAND } from './brand';
@@ -139,6 +140,14 @@ export default function Home() {
               </div>
             </Reveal>
           </div>
+        </div>
+      </section>
+
+      {/* Making-of story */}
+      <section className="mk-section overflow-hidden bg-gradient-to-b from-white via-indigo-50/40 to-white">
+        <div className="mk-wrap">
+          <Heading tag="Watch it happen" title="One line in. A finished post — live everywhere." text="This is what happens after you type a single sentence: the AI writes the caption, designs the image, renders the video, and one click puts it on every platform." />
+          <MakingOf />
         </div>
       </section>
 
