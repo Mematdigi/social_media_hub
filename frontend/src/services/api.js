@@ -252,6 +252,7 @@ export const creditsAPI = {
 // 🆕 Razorpay (website only)
 export const paymentsAPI = {
   createOrder: (planId) => api.post('/payments/order', { planId }),
+  quote:       (planId, state) => api.post('/payments/quote', { planId, state }), // 🆕 price + GST before paying
   verify:      (data)   => api.post('/payments/verify', data),
   list:        ()       => api.get('/payments'),
   dummyOrder:    (planId) => api.post('/payments/dummy/order', { planId }),          // 🆕 test payment
