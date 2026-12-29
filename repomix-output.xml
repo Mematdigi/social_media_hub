@@ -1829,7 +1829,7 @@ export default function BookDemo() {
 export const BRAND = {
   name: 'SocialJug',
   company: 'Memat Digi Pvt. Ltd.',
-  email: 'hello@mematdigi.com', // shown if the server has no Enterprise email set
+  email: 'support@mematdigi.com', // shown if the server has no Enterprise email set
 };
 </file>
 
@@ -3726,7 +3726,7 @@ const DEFAULT_SELLER = {
   gstin:     process.env.INVOICE_GSTIN || '07AAMCM3850H1ZA',
   pan:       process.env.INVOICE_PAN || 'AAMCM3850H',       // characters 3–12 of the GSTIN
   cin:       '',
-  email:     process.env.INVOICE_EMAIL || 'hello@mematdigi.com',
+  email:     process.env.INVOICE_EMAIL || 'support@mematdigi.com',
   phone:     '',
   website:   'media.mematdigi.com',
   sac:       '',          // SAC code for your service — ask your CA
@@ -26160,7 +26160,7 @@ const DEFAULT_SETTINGS = {
     features: ['Custom AI credits & video limits', 'Unlimited team members & brands', 'Dedicated account manager', 'Priority support & onboarding', 'Custom invoicing (GST)'],
     phone: '',
     whatsapp: '',
-    email: 'hello@mematdigi.com',
+    email: 'support@mematdigi.com',
   },
   paymentInstructions:
     'After you send the request, our team will contact you on your registered email with the payment details. ' +
