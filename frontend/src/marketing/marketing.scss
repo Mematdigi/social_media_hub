@@ -122,3 +122,7 @@
 
 .mk-pulse-btn { animation: mk-pulse 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .mk-pulse-btn { animation: none; } }
+
+.mk-video--real { width: 11.5rem; background: #111; box-shadow: 0 20px 40px -18px rgb(30 18 64 / .55); }
+.mk-live-dot { display: inline-block; width: 5px; height: 5px; border-radius: 99px; background: currentColor; animation: mk-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .mk-live-dot { animation: none; } }

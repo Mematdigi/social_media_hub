@@ -36,6 +36,7 @@ const formatRequest = (r) => ({
 
 router.get('/', authMiddleware, async (req, res) => {
   try {
+    await credits.loadAdmins();
     const [wallet, settings, requests] = await Promise.all([
       credits.getWallet(req.user.id),
       credits.getSettings(),
@@ -50,6 +51,7 @@ router.get('/', authMiddleware, async (req, res) => {
       gstPercent: settings.gstPercent,
       enterprise: settings.enterprise, // 🆕 contact card (website only)
       razorpay: razorpay.getPublicConfig(req.user), // { enabled, keyId, dummy, dummyOnly } — website only
+      rupeeTest: razorpay.getRupeeTestPack(req.user), // 🆕 ₹1 real-payment test (admins / RUPEE_TEST_EMAILS only)
       requests: requests.map(formatRequest),
     });
   } catch (error) {

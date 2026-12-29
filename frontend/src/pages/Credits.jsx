@@ -495,6 +495,24 @@ const Credits = () => {
         </>
       )}
 
+      {/* 🆕 ₹1 real payment test — admins / RUPEE_TEST_EMAILS only */}
+      {data.rupeeTest && online && (
+        <section className="mt-8 sm:mt-10 rounded-2xl border border-dashed border-indigo-300 bg-indigo-50/50 p-5 sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-2.5 py-0.5 text-xs font-bold text-indigo-700"><FlaskConical className="w-3.5 h-3.5" />Only you can see this</p>
+              <h2 className="mt-2 font-heading text-xl font-bold text-slate-900">{data.rupeeTest.name}</h2>
+              <p className="mt-1 max-w-xl text-sm text-slate-600">
+                A real Razorpay payment of ₹{data.rupeeTest.price}{gstPercent ? ` + ${gstPercent}% GST` : ''} to check checkout, credits and invoice end to end. Adds 1 AI post credit. You can refund it from the Razorpay dashboard.
+              </p>
+            </div>
+            <button type="button" onClick={() => pay(data.rupeeTest)} disabled={busy === data.rupeeTest.id} className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl px-6 text-sm font-semibold text-white shadow sh-btn-gradient disabled:opacity-60">
+              {busy === data.rupeeTest.id ? <Loader2 className="w-4 h-4 animate-spin" /> : `Pay ₹${data.rupeeTest.price} with Razorpay`}
+            </button>
+          </div>
+        </section>
+      )}
+
       {testOrder && <DummyCheckout order={testOrder} onResult={finishTest} onClose={() => setTestOrder(null)} />}
       {testOnly && (
         <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">

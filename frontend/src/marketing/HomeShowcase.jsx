@@ -11,6 +11,28 @@ import {
   ArrowRight, Bot, Check, Clapperboard, Flame, ImagePlus, Pause, PenLine, Play, RotateCcw, Sparkles, TrendingUp, Volume2, VolumeX, Wand2,
 } from 'lucide-react';
 import { PlatformIcon } from '../components/accounts/PlatformIcon';
+import api from '../services/api';
+
+// ── Live trends (Google Trends India, from our backend; cached on the server) ─
+const FALLBACK_TRENDS = [
+  { title: 'New Year 2027', traffic: '1M+', picture: '/marketing/post-newyear.webp', source: 'Festival', headline: 'Countdown parties, offers and wishes' },
+  { title: 'Christmas offers', traffic: '500K+', picture: '/marketing/post-xmas.webp', source: 'Festival', headline: 'Gifts, décor and holiday menus' },
+  { title: 'Winter recipes', traffic: '200K+', picture: '/marketing/post-chai.webp', source: 'Food', headline: 'Masala chai, soups and sweets' },
+  { title: 'Coffee lovers', traffic: '100K+', picture: '/marketing/post-latte.webp', source: 'Lifestyle', headline: 'Latte art and winter blends' },
+];
+let trendsPromise = null; // one request per page view, shared by every component
+const useLiveTrends = () => {
+  const [state, setState] = useState({ trends: FALLBACK_TRENDS, festivals: [], live: false });
+  useEffect(() => {
+    let alive = true;
+    trendsPromise = trendsPromise || api.get('/public/trends', { timeout: 12000 }).then((r) => r.data).catch(() => null);
+    trendsPromise.then((d) => {
+      if (alive && d?.trends?.length) setState({ trends: d.trends, festivals: d.festivals || [], live: true });
+    });
+    return () => { alive = false; };
+  }, []);
+  return state;
+};
 
 // A screenshot from /public/marketing at its own size
 export const Pic = ({ name, alt, w, h, eager, className = '' }) => (
@@ -157,12 +179,7 @@ export const HeroShowcase = () => (
     </motion.figure>
 
     <FloatCard className="-left-16 top-24" delay={0}>
-      <p className="flex items-center gap-1.5 text-xs font-bold text-orange-600"><Flame className="h-3.5 w-3.5" />Trending in India</p>
-      <div className="mt-2 flex flex-col gap-1.5">
-        {['#ChristmasSale', '#NewYear2027', 'Winter recipes'].map((t, i) => (
-          <span key={t} className="flex items-center justify-between gap-6 rounded-lg bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-800">{t}<span className="text-[10px] text-orange-500">{['1000+', '500+', '200+'][i]}</span></span>
-        ))}
-      </div>
+      <HeroTrends />
     </FloatCard>
 
 
@@ -174,6 +191,85 @@ export const HeroShowcase = () => (
         <span className="ml-1 grid h-7 w-7 place-items-center rounded-full bg-emerald-100 text-emerald-700"><Check className="h-4 w-4" /></span>
       </div>
     </FloatCard>
+  </div>
+);
+
+function HeroTrends() {
+  const { trends, live } = useLiveTrends();
+  return (
+    <>
+      <p className="flex items-center gap-1.5 text-xs font-bold text-orange-600"><Flame className="h-3.5 w-3.5" />Trending in India{live && <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-red-50 px-1.5 text-[9px] font-bold uppercase text-red-600"><i className="mk-live-dot" />Live</span>}</p>
+      <div className="mt-2 flex max-w-[15rem] flex-col gap-1.5">
+        {trends.slice(0, 3).map((t, i) => (
+          <motion.span key={t.title} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.2 + i * 0.15 }}
+            className="flex items-center justify-between gap-4 rounded-lg bg-orange-50 px-2.5 py-1 text-xs font-semibold text-orange-800">
+            <span className="truncate">{t.title}</span>{t.traffic && <span className="shrink-0 text-[10px] text-orange-500">{t.traffic}</span>}
+          </motion.span>
+        ))}
+      </div>
+    </>
+  );
+}
+
+// Studio "Trending topics" tab: live list with pictures, each turning into a post
+const TrendsPanel = () => {
+  const { trends, festivals, live } = useLiveTrends();
+  const reduce = useReducedMotion();
+  const [pick, setPick] = useState(0);
+  useEffect(() => {
+    if (reduce) return undefined;
+    const t = setInterval(() => setPick((p) => (p + 1) % Math.min(4, trends.length)), 2200);
+    return () => clearInterval(t);
+  }, [reduce, trends.length]);
+  const chosen = trends[pick] || trends[0];
+  return (
+    <MockShell title={live ? 'Trending in India right now' : 'Trending in India'} icon={TrendingUp}>
+      <div className="grid gap-5 sm:grid-cols-[1fr_1.1fr]">
+        <ul className="space-y-2">
+          {trends.slice(0, 4).map((t, i) => (
+            <motion.li key={t.title} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}>
+              <button type="button" onClick={() => setPick(i)}
+                className={`flex w-full items-center gap-3 rounded-xl border p-2 text-left transition-colors ${i === pick ? 'border-indigo-300 bg-indigo-50/70' : 'border-slate-200 bg-white hover:border-indigo-200'}`}>
+                <span className="h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                  {t.picture ? <img src={t.picture} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : <TrendingUp className="m-3 h-5 w-5 text-slate-400" />}
+                </span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900">{t.title}</span><span className="block truncate text-xs text-slate-500">{t.traffic ? `${t.traffic} searches` : ''}{t.source ? ` · ${t.source}` : ''}</span></span>
+              </button>
+            </motion.li>
+          ))}
+        </ul>
+        <AnimatePresence mode="wait">
+          <motion.div key={chosen?.title} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}
+            className="rounded-2xl border border-slate-200 bg-white p-3 shadow-lg">
+            <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-indigo-600"><Sparkles className="h-3.5 w-3.5" />AI post draft</p>
+            <p className="mt-2 text-sm font-semibold text-slate-900">{chosen?.title}</p>
+            <p className="mt-1 text-sm leading-relaxed text-slate-600"><Typing text={chosen?.headline ? `${chosen.headline}. Here is our take — tell us yours in the comments! #${String(chosen.title).replace(/[^\p{L}\p{N}]/gu, '')}` : `Everyone is talking about ${chosen?.title}. Here is our take — tell us yours in the comments!`} /></p>
+            <div className="mt-3 flex gap-1.5"><span className="mk-pill is-on">Use this</span><span className="mk-pill">Regenerate</span></div>
+          </motion.div>
+        </AnimatePresence>
+      </div>
+      {festivals.length > 0 && (
+        <p className="mt-4 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">Coming up:
+          {festivals.slice(0, 3).map((f) => <span key={f.name + f.date} className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">{f.name} · {new Date(f.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>)}
+        </p>
+      )}
+      <p className="mt-3 text-[11px] text-slate-400">{live ? 'Live from Google Trends · India · refreshed every 30 minutes' : 'Example topics'}</p>
+    </MockShell>
+  );
+};
+
+// Real images made for each platform shape
+const ImagesPanel = () => (
+  <div className="grid gap-5 sm:grid-cols-[1fr_1.15fr] sm:items-center">
+    <div className="mx-auto w-full max-w-xs"><Pic name="aigen" w={1600} h={1572} alt="Generate with AI dialog: photo or video, shape, describe the image" className="rounded-3xl shadow-2xl" /></div>
+    <div className="grid grid-cols-3 items-end gap-3">
+      {[['post-diwali', 'Square 1:1', 'aspect-square'], ['post-latte', 'Portrait 4:5', 'aspect-[4/5]'], ['post-chai', 'Story 9:16', 'aspect-[9/16]']].map(([n, l, ar], i) => (
+        <motion.figure key={n} initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.12 }} className="text-center">
+          <img src={`/marketing/${n}.webp`} alt={`AI image, ${l}`} loading="lazy" className={`w-full ${ar} rounded-xl object-cover shadow-lg ring-1 ring-slate-200`} />
+          <figcaption className="mt-2 text-[11px] font-semibold text-slate-600">{l}</figcaption>
+        </motion.figure>
+      ))}
+    </div>
   </div>
 );
 
@@ -230,10 +326,10 @@ const VideoMock = () => {
   return (
     <MockShell title="AI video" icon={Clapperboard}>
       <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
-        <div className="mk-video">
-          <span className="mk-video__play"><Play className="h-6 w-6" /></span>
-          <span className="mk-video__cap">New winter menu ☃️</span>
-          <span className="mk-video__bar"><motion.b initial={{ scaleX: reduce ? 0.6 : 0 }} animate={{ scaleX: reduce ? 0.6 : 1 }} transition={{ duration: 6, repeat: reduce ? 0 : Infinity, ease: 'linear' }} /></span>
+        <div className="mk-video mk-video--real">
+          <video src="/marketing/ai-short.mp4" poster="/marketing/ai-short-poster.webp" muted loop playsInline autoPlay={!reduce} preload="metadata"
+            aria-label="Sample 9:16 short video for a café" className="absolute inset-0 h-full w-full object-cover" />
+          <span className="absolute left-2 top-9 rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-bold backdrop-blur">9:16 · Reel</span>
         </div>
         <ul className="space-y-3 text-sm text-slate-700">
           {['Reel / Short 9:16 or landscape 16:9', 'Ready in about 1–6 minutes', 'Prompt written from your post, or your own', 'Publish as a Reel, Short or video post'].map((t) => (
@@ -260,12 +356,12 @@ const EnhanceMock = () => (
 const STUDIO = [
   { id: 'trends', icon: TrendingUp, label: 'Trending topics', title: 'Know what people are talking about', text: 'See what is trending on Google, YouTube, Instagram and Facebook, plus upcoming festivals. Tap a topic and the post starts itself.',
     points: ['Live trends for India', 'Festival and event ideas', 'One tap turns a trend into a post'],
-    visual: <div className="mk-frame"><div className="mk-frame__bar" aria-hidden="true"><i /><i /><i /></div><Pic name="create" w={1600} h={1206} alt="Trending in India chips above the post title, with AI suggestions" /></div> },
+    visual: <TrendsPanel /> },
   { id: 'writer', icon: PenLine, label: 'AI post writer', title: 'Captions and hashtags in your tone', text: 'Type a title or pick a trend. The AI writes the caption and hashtags in your tone and language. You can edit every word.',
     points: ['Friendly, professional, witty and more', 'English, Hindi or Hinglish', 'Title, caption and hashtags'], visual: <WriterMock /> },
   { id: 'images', icon: ImagePlus, label: 'AI images', title: 'Create images from a sentence', text: 'Describe the picture or let the AI write the prompt from your post. Pick the shape for each platform.',
     points: ['Square, portrait 4:5, story 9:16, landscape 16:9', '"Write it from my post" fills the prompt', 'Lands straight in your post'],
-    visual: <div className="mx-auto max-w-md"><Pic name="aigen" w={1600} h={1572} alt="Generate with AI dialog: photo or video, shape, describe the image" className="rounded-3xl shadow-2xl" /></div> },
+    visual: <ImagesPanel /> },
   { id: 'videos', icon: Clapperboard, label: 'AI videos', title: 'Short videos for Reels and Shorts', text: 'Describe a video, or let the AI write the prompt from your post. It is ready in a few minutes for Reels, Shorts and YouTube.',
     points: ['9:16 for Reels and Shorts', '16:9 for YouTube', 'Publish or schedule like any post'], visual: <VideoMock /> },
   { id: 'enhance', icon: Wand2, label: 'Improve caption', title: 'Make any caption better in one click', text: 'Already wrote something? Improve caption rewrites it to be clearer and more engaging, without losing your message.',
@@ -331,7 +427,7 @@ export const PublishFlow = () => {
           <span className="grid h-9 w-9 place-items-center rounded-full bg-violet-500 text-sm font-bold text-white">B</span>
           <div><p className="text-sm font-semibold text-slate-900">Brew &amp; Co Café</p><p className="text-xs text-slate-500">One post · 4 channels</p></div>
         </div>
-        <span className="mk-gen-thumb mk-gen-thumb--lg mt-3" aria-hidden="true" />
+        <img src="/marketing/post-latte.webp" alt="Winter Blend latte post photo" loading="lazy" width="680" height="680" className="mt-3 aspect-square w-full rounded-xl object-cover" />
         <p className="mt-3 text-sm text-slate-700">Winter Blend is here ☕ 20% off this weekend. #BrewAndCo</p>
         <div className="mt-3 flex flex-wrap gap-1.5"><span className="mk-pill is-on">Publish now</span><span className="mk-pill">or schedule</span></div>
       </motion.div>
