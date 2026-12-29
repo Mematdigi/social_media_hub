@@ -19,7 +19,7 @@ const router = express.Router();
 const sendError = (res, error, fallback) => {
   const status = error.status || 500;
   if (status >= 500) logger.error(fallback, error.message);
-  res.status(status).json({ detail: error.message || fallback });
+  res.status(status).json({ detail: error.message || fallback, ...(error.code ? { code: error.code } : {}) });
 };
 
 // A few orders per minute is plenty — stops someone spamming Razorpay orders
@@ -41,14 +41,26 @@ router.post('/order', authMiddleware, async (req, res) => {
   }
 });
 
+// 🆕 Price, GST split and total for a plan, shown before paying
+router.post('/quote', authMiddleware, async (req, res) => {
+  try {
+    res.json(await razorpay.quote(req.user, req.body?.planId, req.body?.state));
+  } catch (error) {
+    sendError(res, error, 'Could not get the price');
+  }
+});
+
 router.post('/verify', authMiddleware, async (req, res) => {
   try {
-    const { payment, alreadyDone } = await razorpay.verifyCheckout(req.user, req.body || {});
+    const { payment, alreadyDone, invoice } = await razorpay.verifyCheckout(req.user, req.body || {});
     const wallet = await credits.getWallet(req.user.id);
     res.json({
       ok: true,
       alreadyDone,
       packName: payment?.packName,
+      paymentId: payment?.razorpayPaymentId || null,
+      invoice, // { id, invoiceNo, invoiceDate, amount } — shown straight away
+
       ...credits.formatWallet(wallet, req.user),
     });
   } catch (error) {
@@ -70,9 +82,9 @@ router.post('/dummy/order', authMiddleware, async (req, res) => {
 router.post('/dummy/complete', authMiddleware, async (req, res) => {
   try {
     await credits.loadAdmins();
-    const { payment, alreadyDone } = await razorpay.completeDummy(req.user, req.body || {});
+    const { payment, alreadyDone, invoice } = await razorpay.completeDummy(req.user, req.body || {});
     const wallet = await credits.getWallet(req.user.id);
-    res.json({ ok: true, test: true, alreadyDone, packName: payment?.packName, ...credits.formatWallet(wallet, req.user) });
+    res.json({ ok: true, test: true, alreadyDone, packName: payment?.packName, paymentId: payment?.razorpayPaymentId || null, invoice, ...credits.formatWallet(wallet, req.user) });
   } catch (error) {
     sendError(res, error, 'Test payment failed');
   }
