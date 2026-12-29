@@ -51,7 +51,7 @@ router.get('/', authMiddleware, async (req, res) => {
       gstPercent: settings.gstPercent,
       enterprise: settings.enterprise, // 🆕 contact card (website only)
       razorpay: razorpay.getPublicConfig(req.user), // { enabled, keyId, dummy, dummyOnly } — website only
-      rupeeTest: razorpay.getRupeeTestPack(req.user), // 🆕 ₹1 real-payment test (admins / RUPEE_TEST_EMAILS only)
+      starter: razorpay.isEnabled() || razorpay.getPublicConfig(req.user).dummy ? await razorpay.getStarterPack(req.user) : null, // 🆕 ₹1 Starter pack (once per user)
       requests: requests.map(formatRequest),
     });
   } catch (error) {

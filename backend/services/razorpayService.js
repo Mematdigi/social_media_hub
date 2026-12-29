@@ -57,27 +57,85 @@ const hmac = (secret, text) => crypto.createHmac('sha256', secret).update(text).
 // What the customer pays for a plan (in paise), with GST on top if you set it in Admin
 const amountFor = (price, gstPercent) => Math.round(Number(price) * (1 + (Number(gstPercent) || 0) / 100) * 100);
 
-// ── ₹1 test plan: a REAL Razorpay payment of ₹1 to check the whole flow ──────
-// Shown only to admins and to emails in RUPEE_TEST_EMAILS (comma-separated, .env).
-// Money really moves (₹1 + GST if you add GST), credits are added and a normal invoice is made.
-// Refund it from the Razorpay dashboard if you like.
-const RUPEE_TEST_PACK = {
-  id: 'rupee_test', name: '₹1 payment test', price: 1, period: 'once', kind: 'topup', highlight: false,
-  credits: { post: 1, image: 0, video: 0 },
-  features: ['Real Razorpay payment of ₹1', 'Adds 1 AI post credit', 'Creates a real invoice'],
+// ── ₹1 Starter pack — open to every user, once per account ─────────────────
+// A real Razorpay payment of ₹1 (+ GST if set) that adds 1 post, 1 image and 1 video credit.
+// Switch it off with STARTER_PACK=off in backend/.env.
+const STARTER_PACK = {
+  id: 'starter_1', name: 'Starter pack', price: 1, period: 'once', kind: 'topup', highlight: true,
+  credits: { post: 1, image: 1, video: 1 },
+  features: ['1 AI post credit', '1 AI image credit', '1 AI video credit', 'GST invoice'],
 };
-const rupeeTestEmails = () => String(process.env.RUPEE_TEST_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean);
-const canRupeeTest = (user) => Boolean(user) && isEnabled()
-  && (credits.isAdmin(user) || rupeeTestEmails().includes(String(user.email || '').toLowerCase()));
-const getRupeeTestPack = (user) => (canRupeeTest(user) ? RUPEE_TEST_PACK : null);
+const starterOn = () => String(process.env.STARTER_PACK || 'on').toLowerCase().trim() !== 'off';
+const starterUsed = async (userId) => Boolean(await Payment.exists({ userId, packId: STARTER_PACK.id, status: 'paid' }));
+
+// For GET /api/credits: the pack plus whether this user already bought it
+const getStarterPack = async (user) => {
+  if (!user || !starterOn()) return null;
+  return { ...STARTER_PACK, used: await starterUsed(user.id) };
+};
+
+// Any pack a user may buy: the starter pack or one from Admin → Plans
+const resolvePack = async (user, packId) => {
+  const id = String(packId || '');
+  if (id === STARTER_PACK.id) {
+    if (!starterOn()) throw fail('The Starter pack is not available right now.');
+    if (await starterUsed(user.id)) throw fail('You have already used the ₹1 Starter pack. Please pick another plan.', 409);
+    return STARTER_PACK;
+  }
+  const pack = await credits.findPack(id);
+  if (!pack) throw fail('That plan does not exist any more. Refresh the page.');
+  if (!pack.price || pack.price < 1) throw fail('This plan has no price set.');
+  return pack;
+};
+
+// Billing details are required BEFORE any payment, and are frozen on the order
+const requireBillTo = async (user) => {
+  const invoices = require('./invoiceService');
+  const b = await invoices.getBilling(user.id);
+  if (!b.complete) {
+    throw Object.assign(fail('Please fill in your billing details (name, address, city, state and PIN code) before paying — they go on your invoice.'), { code: 'BILLING_REQUIRED' });
+  }
+  const { complete, ...billTo } = b; // eslint-disable-line no-unused-vars
+  return billTo;
+};
+
+// Price breakdown shown before paying (same maths as the invoice)
+const quote = async (user, packId, previewState = '') => {
+  const invoices = require('./invoiceService');
+  const pack = await resolvePack(user, packId);
+  const { gstPercent = 0 } = await credits.getSettings();
+  const amount = amountFor(pack.price, gstPercent);
+  const [seller, billing] = await Promise.all([invoices.getSeller(), invoices.getBilling(user.id)]);
+  const state = String(previewState || billing.state || '').slice(0, 60);
+  const t = invoices.compute({ amount, price: pack.price, gstPercent, billTo: { state } }, seller);
+  const r = (paise) => Math.round(paise) / 100;
+  return {
+    pack: { id: pack.id, name: pack.name, kind: pack.kind, credits: pack.credits },
+    price: pack.price, gstPercent,
+    taxable: r(t.taxable), cgst: r(t.cgst), sgst: r(t.sgst), igst: r(t.igst), rate: t.rate, gstShown: t.gstShown, intra: t.intra,
+    total: r(t.total), amount,
+    seller: { name: seller.legalName || seller.name || '', gstin: seller.gstin || '', state: seller.state || '' },
+    billingComplete: billing.complete,
+  };
+};
+
+// Invoice details returned to the browser right after a payment
+const invoiceFor = async (payment) => {
+  if (!payment) return null;
+  try {
+    const p = await require('./invoiceService').ensureInvoice(payment.toObject ? payment.toObject() : payment);
+    return p?.invoiceNo ? { id: p.id, invoiceNo: p.invoiceNo, invoiceDate: p.invoiceDate, amount: p.amount / 100, packName: p.packName, gateway: p.gateway } : null;
+  } catch (e) {
+    logger.error('🧾 Invoice number failed:', e.message);
+    return null;
+  }
+};
 
 // ── 1. Create an order ───────────────────────────────────────────────────────
 const createOrder = async (user, packId) => {
   if (!isEnabled()) throw fail('Online payment is not set up yet. Please contact us.', 503);
-  if (String(packId) === RUPEE_TEST_PACK.id) await credits.loadAdmins();
-  const pack = String(packId) === RUPEE_TEST_PACK.id ? getRupeeTestPack(user) : await credits.findPack(String(packId || ''));
-  if (!pack) throw fail('That plan does not exist any more. Refresh the page.');
-  if (!pack.price || pack.price < 1) throw fail('This plan has no price set.');
+  const pack = await resolvePack(user, packId);
+  const billTo = await requireBillTo(user);
 
   const { gstPercent = 0 } = await credits.getSettings();
   const amount = amountFor(pack.price, gstPercent);
@@ -110,6 +168,7 @@ const createOrder = async (user, packId) => {
     amount,
     credits: pack.credits,
     razorpayOrderId: order.id,
+    billTo,                       // frozen now — the invoice uses exactly these details
     status: 'created',
     createdAt: new Date(),
   });
@@ -120,6 +179,7 @@ const createOrder = async (user, packId) => {
     amount,
     currency: 'INR',
     packName: pack.name,
+    phone: billTo.phone || '',
     description: `${pack.name} — SocialJug AI credits`,
   };
 };
@@ -132,7 +192,10 @@ const fulfil = async (orderId, { paymentId, method = null, via }) => {
     { $set: { status: 'paid', razorpayPaymentId: paymentId, method, paidVia: via, paidAt: new Date(), error: '' } },
     { new: true }
   );
-  if (!payment) return { alreadyDone: true, payment: await Payment.findOne({ razorpayOrderId: orderId }) };
+  if (!payment) {
+    const done = await Payment.findOne({ razorpayOrderId: orderId });
+    return { alreadyDone: true, payment: done, invoice: await invoiceFor(done) };
+  }
 
   await credits.addCredits(payment.userId, payment.credits, {
     type: payment.packKind === 'topup' ? 'topup' : 'plan',
@@ -140,9 +203,9 @@ const fulfil = async (orderId, { paymentId, method = null, via }) => {
     plan: payment.packKind === 'plan' ? payment.packId : null,
   });
   logger.success(`💳 Razorpay: ${payment.userEmail} paid ₹${payment.amount / 100} for ${payment.packName} (${via})`);
-  // 🆕 Number the invoice right away (never blocks the payment)
-  require('./invoiceService').ensureInvoice(payment.toObject ? payment.toObject() : payment).catch((e) => logger.error('🧾 Invoice number failed:', e.message));
-  return { alreadyDone: false, payment };
+  // Number the invoice now, so the browser gets it in the same response (a failure never blocks the payment)
+  const invoice = await invoiceFor(payment);
+  return { alreadyDone: false, payment, invoice };
 };
 
 // ── 3. Checkout finished in the browser ──────────────────────────────────────
@@ -217,8 +280,8 @@ const canUseDummy = (user) => dummyForEveryone()
 
 const createDummyOrder = async (user, packId) => {
   if (!canUseDummy(user)) throw fail('Test payments are not switched on for your account.', 403);
-  const pack = await credits.findPack(String(packId || ''));
-  if (!pack) throw fail('That plan does not exist any more. Refresh the page.');
+  const pack = await resolvePack(user, packId);
+  const billTo = await requireBillTo(user);
   const { gstPercent = 0 } = await credits.getSettings();
   const amount = amountFor(pack.price, gstPercent);
   const orderId = `dummy_order_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
@@ -236,6 +299,7 @@ const createDummyOrder = async (user, packId) => {
     credits: pack.credits,
     gateway: 'dummy',
     razorpayOrderId: orderId,
+    billTo,
     status: 'created',
     createdAt: new Date(),
   });
@@ -262,4 +326,4 @@ const getPublicConfig = (user = null) => ({
   dummyOnly: dummyForEveryone(),
 });
 
-module.exports = { isEnabled, getPublicConfig, getRupeeTestPack, RUPEE_TEST_PACK, amountFor, createOrder, verifyCheckout, handleWebhook, createDummyOrder, completeDummy };
+module.exports = { isEnabled, getPublicConfig, getStarterPack, STARTER_PACK, quote, amountFor, createOrder, verifyCheckout, handleWebhook, createDummyOrder, completeDummy };

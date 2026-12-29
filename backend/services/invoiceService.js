@@ -230,7 +230,9 @@ const renderHtml = (p, seller) => {
   const b = p.billTo || {};
   const test = p.gateway === 'dummy';
   const title = test ? 'Test invoice' : t.gstShown && seller.gstin ? 'Tax Invoice' : 'Invoice';
-  const desc = `${p.packName || 'SocialJug plan'}${p.packKind === 'topup' ? ' (top-up)' : ' (monthly plan)'}`;
+  const c = p.credits || {};
+  const what = [['post', 'post'], ['image', 'image'], ['video', 'video']].filter(([k]) => Number(c[k]) > 0).map(([k, l]) => `${c[k]} ${l}`).join(', ');
+  const desc = `${p.packName || 'SocialJug plan'}${p.packKind === 'topup' ? ' (top-up)' : ' (monthly plan)'}${what ? ` — ${what} AI credits` : ''}`;
   const credits = creditText(p.credits);
   const pct = (r) => `${Number(r).toLocaleString('en-IN', { maximumFractionDigits: 2 })}%`;
   const taxRows = !t.gstShown ? '' : t.intra
