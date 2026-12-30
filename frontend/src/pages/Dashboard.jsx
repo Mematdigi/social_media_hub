@@ -12,7 +12,7 @@ import { usePosts } from '../hooks/usePosts';
 import { format } from 'date-fns';
 import { TrendingDashboard } from '../components/dashboard/TrendingDashboard';
 import { AIAssistantSection, AIAssistantLauncher } from '../components/dashboard/AIAssistant';
-import { inboxAPI } from '../services/api';
+import { inboxAPI, postsAPI } from '../services/api';
 
 // Animated number (eases from the previous value to the new one)
 const useCountUp = (value, duration = 700) => {
@@ -75,13 +75,14 @@ export default function Dashboard() {
   }, [fetchPosts]);
 
   useEffect(() => {
-    if (posts.length > 0) {
-      setStats({
-        total: posts.length,
-        published: posts.filter((p) => p.status === 'published').length,
-        drafts: posts.filter((p) => p.status === 'draft').length,
-      });
-    }
+    // Count in the database: `posts` only holds the newest 10
+    let alive = true;
+    const count = (status) => postsAPI.getAll({ skipLive: true, page: 1, limit: 1, ...(status && { status }) })
+      .then((r) => r.data?.pagination?.total ?? 0);
+    Promise.all([count(), count('published'), count('draft')])
+      .then(([total, published, drafts]) => { if (alive) setStats({ total, published, drafts }); })
+      .catch(() => {});
+    return () => { alive = false; };
   }, [posts]);
 
   const recentPosts = posts.slice(0, 5);
@@ -252,6 +253,7 @@ export default function Dashboard() {
                       size="icon"
                       className="h-8 w-8 rounded-lg shrink-0 group-hover:bg-white group-hover:shadow-sm"
                       onClick={() => navigate(`/posts/${post.id}/edit`)}
+                      aria-label="Edit post"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>

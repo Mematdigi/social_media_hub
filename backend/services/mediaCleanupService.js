@@ -197,6 +197,8 @@ const startMediaCleanup = () => {
     `runs every ${minutes} min${isDryRun() ? ' (DRY RUN — nothing will be deleted)' : ''}`
   );
 
+  const chunks = () => require('./uploadService').removeStaleChunks().catch((e) => logger.error('Chunk cleanup failed', e.message));
+  setInterval(chunks, 3600 * 1000);
   setTimeout(runMediaCleanup, 30 * 1000);              // first run shortly after boot
   timer = setInterval(runMediaCleanup, minutes * 60 * 1000);
 };

@@ -9,7 +9,7 @@
 // Add --company to also make it a company account (free AI, usage tracked).
 require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 const { v4: uuidv4 } = require('uuid');
 const User = require('../models/User');
 const credits = require('../services/creditService');
@@ -39,7 +39,7 @@ const email = String(emailArg || '').trim();
     user = await User.create({
       id: uuidv4(),
       name,
-      email,
+      email: email.toLowerCase(),
       password: await bcrypt.hash(password, 12),
       avatar: '',
       role: 'admin',

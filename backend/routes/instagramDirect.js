@@ -60,8 +60,8 @@ const sendPopupMessage = (res, success, message = '') => {
 // ─── GET / → start ───────────────────────────────────────────────────────────
 router.get('/', async (req, res) => {
   try {
-    const userId = req.query.user_id;
-    if (!userId) return sendPopupMessage(res, false, 'Missing user_id');
+    const userId = await require('../services/oauthTicketService').userFromStart(req, 'instagram-direct');
+    if (!userId) return sendPopupMessage(res, false, 'This link has expired. Close this window and press Connect again.');
     if (!ig.isConfigured()) return sendPopupMessage(res, false, 'Instagram login is not set up on the server yet (INSTAGRAM_LOGIN_APP_ID).');
     const user = await User.findOne({ id: userId }).select('id').lean();
     if (!user) return sendPopupMessage(res, false, 'User not found');

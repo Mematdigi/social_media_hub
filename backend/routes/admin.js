@@ -15,7 +15,7 @@
 // /api/admin/ai-costs/…                   → 🆕 AI costs (see routes/adminAiCosts.js)
 // ─────────────────────────────────────────────────────────────────────────────
 const express        = require('express');
-const bcrypt         = require('bcryptjs');
+const bcrypt         = require('bcrypt');
 const { v4: uuidv4 } = require('uuid');
 const authMiddleware = require('../middleware/auth');
 const adminOnly      = require('../middleware/adminOnly');

@@ -65,8 +65,8 @@ const sendPopupMessage = (res, success, message = '') => {
 // ─── GET / → start ───────────────────────────────────────────────────────────
 router.get('/', async (req, res) => {
   try {
-    const userId = req.query.user_id;
-    if (!userId) return sendPopupMessage(res, false, 'Missing user_id');
+    const userId = await require('../services/oauthTicketService').userFromStart(req, 'snapchat');
+    if (!userId) return sendPopupMessage(res, false, 'This link has expired. Close this window and press Connect again.');
 
     // Sandbox / missing credentials: show a clear message in the popup instead of crashing
     try {

@@ -34,6 +34,13 @@ const socialAccountSchema = new mongoose.Schema({
     syncedAt: { type: Date,   default: null },
   },
   
+  // Last inbox sync (shown on the Inbox page)
+  inboxSync: {
+    status:   { type: String },
+    message:  { type: String },
+    syncedAt: { type: Date },
+  },
+
   // ── NEW: Facebook Pages this account manages ──────────────
   pages: [{
     pageId:          { type: String, required: true },  // e.g. "364011614307982"
@@ -44,5 +51,8 @@ const socialAccountSchema = new mongoose.Schema({
   }]
   // ─────────────────────────────────────────────────────────
 });
+
+socialAccountSchema.index({ userId: 1, platform: 1, accountId: 1 });
+socialAccountSchema.index({ isActive: 1, platform: 1 });
 
 module.exports = mongoose.model('SocialAccount', socialAccountSchema);

@@ -28,7 +28,7 @@ const CONFIG = {
 /** Two-step verification is ON unless TWO_FACTOR_ENABLED=false */
 const isEnabled = () => String(process.env.TWO_FACTOR_ENABLED ?? 'true').toLowerCase() !== 'false';
 
-const secret = () => process.env.OTP_SECRET || process.env.JWT_SECRET || 'socialhub_super_secret_jwt_key_2024';
+const secret = () => process.env.OTP_SECRET || require('../config/secrets').jwtSecret();
 const hmac = (value, salt) => crypto.createHmac('sha256', secret()).update(`${salt}:${value}`).digest('hex');
 const sha256 = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 

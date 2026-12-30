@@ -63,7 +63,7 @@ const assertAvailable = () => {
 
 // ─── Signed "state" (CSRF protection + carries the SocialJug user id) ───────
 const stateSecret = () =>
-  process.env.SNAPCHAT_STATE_SECRET || process.env.JWT_SECRET || 'socialhub_super_secret_jwt_key_2024';
+  process.env.SNAPCHAT_STATE_SECRET || require('../config/secrets').jwtSecret();
 
 const signState   = (userId) => jwt.sign({ uid: userId, purpose: 'snapchat_connect' }, stateSecret(), { expiresIn: '10m' });
 const verifyState = (state) => {
