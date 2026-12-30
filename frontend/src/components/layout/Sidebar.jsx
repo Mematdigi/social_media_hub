@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, AtSign, FileText, Calendar, Inbox, BarChart3, ChevronLeft, ChevronRight, LogOut, Sparkles, Crown, ShieldCheck, X, ArrowRight } from 'lucide-react';
+import { LayoutDashboard, AtSign, FileText, Calendar, Inbox, BarChart3, ChevronLeft, ChevronRight, LogOut, Sparkles, Crown, ShieldCheck, X, ArrowRight, Receipt } from 'lucide-react';
 import { PlatformIcon } from '../accounts/PlatformIcon';
 import { useAuth } from '../../context/AuthContext';
 import { useAccounts } from '../../context/AccountsContext';
@@ -17,6 +17,7 @@ export const navItems = [
   { path: '/inbox', icon: Inbox, label: 'Inbox', showBadge: true },
   { path: '/analytics', icon: BarChart3, label: 'Analytics' },
   { path: '/credits', icon: Crown, label: 'Credits & plans' },
+  { path: '/invoices', icon: Receipt, label: 'Invoices' }, // 🆕
 ];
 export const adminItem = { path: '/admin', icon: ShieldCheck, label: 'Admin' }; // only for ADMIN_EMAILS
 

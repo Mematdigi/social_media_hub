@@ -10,7 +10,7 @@ export const TONES = [
   { value: 'witty', label: 'Witty' },
   { value: 'inspirational', label: 'Inspirational' },
   { value: 'promotional', label: 'Promotional / Sale' },
-  { value: 'informative', label: 'Informative' },
+  { value: 'informative', label: 'Informative' }, 
   { value: 'emotional', label: 'Emotional' },
 ];
 

@@ -7,9 +7,11 @@
 //   • Requests — approve after you receive the payment → the plan's credits are added
 //   • Users    — search anyone and add / remove AI post, image and video credits
 //   • Payments — Razorpay payments made on the website (credits are added automatically)
+//   • Invoices — 🆕 every user's invoices (view / PDF / correct details) + your company details
 //   • Plans    — prices, GST, credits per plan, the ₹149 top-up and the free sign-up credits
 // ─────────────────────────────────────────────────────────────────────────────
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Building2, Check, Loader2, Plus, Save, Search, ShieldCheck, Trash2, X } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
@@ -18,6 +20,7 @@ import { adminAPI } from '../services/api';
 import { cn } from '../lib/utils';
 import AiCostsTab from '../components/admin/AiCostsTab'; // 🆕
 import MetaTestersTab from '../components/admin/MetaTestersTab'; // 🆕 Facebook/Instagram beta testers
+import InvoicesTab from '../components/admin/InvoicesTab'; // 🆕 every user's invoices + company details
 
 const errorText = (error, fallback) => error?.response?.data?.detail || error?.message || fallback;
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
@@ -681,10 +684,13 @@ const SettingsTab = () => {
 };
 
 // ── Page ─────────────────────────────────────────────────────────────────────
-const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['requests', 'Upgrade requests'], ['metatesters', 'Meta testers'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
+const TABS = [['usage', 'Usage'], ['aicosts', 'AI costs'], ['creators', 'Company creators'], ['payments', 'Payments'], ['invoices', 'Invoices'], ['requests', 'Upgrade requests'], ['metatesters', 'Meta testers'], ['users', 'Users & credits'], ['settings', 'Plans & settings']];
 
 const Admin = () => {
-  const [tab, setTab] = useState('usage');
+  // 🆕 The open tab lives in the address (/admin?tab=invoices) so it can be linked and survives a refresh
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some(([id]) => id === params.get('tab')) ? params.get('tab') : 'usage';
+  const setTab = (id) => setParams({ tab: id }, { replace: true });
   const [overview, setOverview] = useState(null);
   const [denied, setDenied] = useState('');
 
@@ -726,7 +732,7 @@ const Admin = () => {
       </div>
 
       {/* Tabs — scroll sideways on small screens instead of wrapping into many rows */}
-      <div role="tablist" aria-label="Admin sections" className="sh-hscroll mb-6 gap-1 border-b border-slate-200 -mx-[var(--sh-pad-x)] px-[var(--sh-pad-x)] md:mx-0 md:px-0">
+      <div role="tablist" aria-label="Admin sections" className="mb-6 flex flex-wrap gap-x-1 border-b border-slate-200">
         {TABS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
             className={cn('-mb-px whitespace-nowrap border-b-2 px-3 sm:px-4 h-11 text-sm font-semibold transition-colors', tab === id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-500 hover:text-slate-800')}>
@@ -739,6 +745,7 @@ const Admin = () => {
       {tab === 'aicosts' && <AiCostsTab />}
       {tab === 'creators' && <CreatorsTab />}
       {tab === 'payments' && <PaymentsTab />}
+      {tab === 'invoices' && <InvoicesTab />}
       {tab === 'requests' && <RequestsTab onChanged={loadOverview} />}
       {tab === 'metatesters' && <MetaTestersTab />}
       {tab === 'users' && <UsersTab />}

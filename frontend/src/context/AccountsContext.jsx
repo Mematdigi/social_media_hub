@@ -16,8 +16,6 @@ export const AccountsProvider = ({ children }) => {
     if (!isAuthenticated) return;
     try {
       const response = await accountsAPI.getAll();
-      // Log to verify pages[] are present
-      console.log('accounts[0].pages:', response.data[0]?.pages);
       setAccounts(response.data);
     } catch (error) {
       console.error('Failed to fetch accounts:', error);
@@ -72,9 +70,9 @@ export const AccountsProvider = ({ children }) => {
     }
   };
 
-  const refreshAccounts = async () => {
+  const refreshAccounts = useCallback(async () => {
     await Promise.all([fetchAccounts(), fetchPlatforms()]);
-  };
+  }, [fetchAccounts, fetchPlatforms]);
 
   const connectedCount = platforms.filter((p) => p.connected).length;
 

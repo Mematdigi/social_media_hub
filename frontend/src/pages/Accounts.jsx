@@ -6,37 +6,29 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { PlatformCard } from '../components/accounts/PlatformCard';
 import { PageLoader } from '../components/common/Loader';
 import { useAccounts } from '../context/AccountsContext';
+import { openOAuthPopup, BACKEND_ORIGIN } from '../services/oauthPopup';
 import { toast } from 'sonner';
 
 export default function Accounts() {
-  const { platforms, loading, connectedCount, disconnectAccount, refetchAccounts } = useAccounts();
+  const { platforms, loading, connectedCount, disconnectAccount, refreshAccounts } = useAccounts();
 
-  // 🚀 FIX: Listen to the global message event from the OAuth popup to refresh UI data
-// 🚀 FIX: Listen to the global message event from the OAuth popup
+  // The login window tells us when a connection finished
   useEffect(() => {
     const handleMessage = (event) => {
-      if (event.data && event.data.source === 'socialhub_oauth') {
-        const { platform: responsePlatform, success, message } = event.data;
-
-        if (success) {
-          toast.success(`${responsePlatform.charAt(0).toUpperCase() + responsePlatform.slice(1)} connected successfully!`);
-          
-          if (refetchAccounts) refetchAccounts(); 
-          
-          // ✨ THE AUTO-REFRESH FIX: Force the browser to automatically reload after 1.5 seconds
-          setTimeout(() => {
-            window.location.reload();
-          }, 1500);
-
-        } else {
-          toast.error(`Failed to connect ${responsePlatform}: ${message}`);
-        }
+      if (event.origin !== BACKEND_ORIGIN || event.data?.source !== 'socialhub_oauth') return;
+      const { platform: responsePlatform, success, message } = event.data;
+      const name = String(responsePlatform || 'Account').replace(/^./, (c) => c.toUpperCase());
+      if (success) {
+        toast.success(`${name} connected successfully!`);
+        refreshAccounts();
+      } else {
+        toast.error(`Failed to connect ${name}: ${message}`);
       }
     };
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [refetchAccounts]);
+  }, [refreshAccounts]);
 
   if (loading) {
     return (
@@ -46,33 +38,8 @@ export default function Accounts() {
     );
   }
 
-  // Helper trigger to open dynamic authorization popups securely 
   const handleTriggerOAuthFlow = (platformName) => {
-    const token = localStorage.getItem('socialhub_token');
-    if (!token) {
-      window.location.href = '/login';
-      return;
-    }
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      const userId = payload.user_id || payload._id || payload.id || payload.userId;
-      
-      const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-      const url = `${BACKEND_URL}/api/accounts/oauth/${platformName}?user_id=${userId}`;
-      
-      const w = 600;
-      const h = 720;
-      const left = (window.screen.width - w) / 2;
-      const top = (window.screen.height - h) / 2;
-
-      window.open(
-        url,
-        `${platformName}_oauth`,
-        `width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`
-      );
-    } catch (e) {
-      console.error('Failed to parse OAuth initialization parameter strings:', e);
-    }
+    openOAuthPopup(platformName).ready.catch((err) => toast.error(err.message));
   };
 
   return (

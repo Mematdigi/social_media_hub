@@ -32,7 +32,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !isAuthForm) {
       localStorage.removeItem('socialhub_token');
       // An expired session must not bounce a visitor off the public website
-      const onWebsite = ['/', '/about', '/features', '/pricing', '/book-demo'].includes(window.location.pathname);
+      const onWebsite = ['/', '/about', '/features', '/pricing', '/book-demo', '/privacy-policy', '/terms-condition', '/delete-account'].includes(window.location.pathname);
       if (!onWebsite) window.location.href = '/login';
     }
     return Promise.reject(error);
@@ -172,9 +172,9 @@ initiateOAuth: async (platform) => {
     });
   }
 
-  // All other platforms — full redirect
-  const userId = payload.user_id || payload._id || payload.id || payload.userId;
-  window.location.href = `${API_URL}/api/accounts/oauth/${platform}?user_id=${userId}`;
+  // All other platforms — full redirect to a one-time link made for the signed-in user
+  const { data } = await api.post(`/accounts/oauth/${platform}/start`);
+  window.location.href = data.url;
 },
 };
 
@@ -252,10 +252,24 @@ export const creditsAPI = {
 // 🆕 Razorpay (website only)
 export const paymentsAPI = {
   createOrder: (planId) => api.post('/payments/order', { planId }),
+  quote:       (planId, state) => api.post('/payments/quote', { planId, state }), // 🆕 price + GST before paying
   verify:      (data)   => api.post('/payments/verify', data),
   list:        ()       => api.get('/payments'),
   dummyOrder:    (planId) => api.post('/payments/dummy/order', { planId }),          // 🆕 test payment
   dummyComplete: (data)   => api.post('/payments/dummy/complete', data),
+};
+
+// 🆕 Invoices — every user sees their own; admins see everyone's
+export const invoicesAPI = {
+  list:        ()          => api.get('/invoices'),
+  billing:     ()          => api.get('/invoices/billing'),
+  saveBilling: (data)      => api.put('/invoices/billing', data),
+  html:        (id)        => api.get(`/invoices/${id}/html`, { responseType: 'blob' }),
+  pdf:         (id)        => api.get(`/invoices/${id}/pdf`, { responseType: 'blob', timeout: 60000 }),
+  adminList:   (params)    => api.get('/invoices/admin/all', { params }),
+  seller:      ()          => api.get('/invoices/admin/seller'),
+  saveSeller:  (data)      => api.put('/invoices/admin/seller', data),
+  setBillTo:   (id, data)  => api.put(`/invoices/admin/${id}/bill-to`, data),
 };
 
 // 🆕 Admin page (only ADMIN_EMAILS)

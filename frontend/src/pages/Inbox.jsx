@@ -504,7 +504,7 @@ export default function Inbox() {
         </motion.div>
 
         {/* Mobile filter trigger */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {unreadCount.total > 0 && (
             <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-white border border-slate-200 shadow-sm text-slate-700 text-xs font-semibold tabular-nums whitespace-nowrap"><span className="w-2 h-2 rounded-full bg-rose-500" />
               {unreadCount.total} unread
@@ -512,7 +512,8 @@ export default function Inbox() {
           )}
           <button
             onClick={() => setFilterDrawerOpen(true)}
-            className="xl:hidden relative flex items-center gap-1.5 h-9 px-3 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-slate-300 transition-colors text-slate-700 text-sm font-medium"
+            aria-label="Filters"
+            className="xl:hidden relative shrink-0 flex items-center gap-1.5 h-9 px-3 rounded-xl bg-white border border-slate-200 shadow-sm hover:border-slate-300 transition-colors text-slate-700 text-sm font-medium"
           >
             <SlidersHorizontal className="w-4 h-4" />
             <span className="hidden sm:inline">Filters</span>
@@ -600,6 +601,7 @@ export default function Inbox() {
                 variant="ghost"
                 size="sm"
                 onClick={handleMarkAllRead}
+                aria-label="Mark all read"
                 className="text-xs h-8 px-2.5 text-slate-500 hover:text-slate-900"
               >
                 <CheckCheck className="w-3.5 h-3.5" />

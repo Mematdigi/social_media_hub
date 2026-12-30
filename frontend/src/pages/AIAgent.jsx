@@ -884,6 +884,7 @@ export default function AIAgent() {
             <button
               type="button"
               onClick={() => setHowOpen(true)}
+              aria-label="How it works"
               className="shrink-0 inline-flex items-center gap-2 h-10 px-3 sm:px-4 rounded-full bg-white/90 ring-1 ring-slate-200 shadow-sm text-sm font-semibold text-slate-800 hover:bg-white hover:ring-indigo-200"
             >
               <Play className="w-4 h-4 text-indigo-600 fill-indigo-600" />

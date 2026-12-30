@@ -113,10 +113,13 @@ const feedTtl = () => Math.max(30, Number(process.env.FEED_CACHE_SECONDS) || 600
 // The key includes the access token (hashed), so every account has its own cache entry.
 const cachedGet = async (url, config = {}, ttlSeconds = feedTtl()) => {
   const key = `get:${hash({ url, params: config.params || null, auth: config.headers?.Authorization || null })}`;
-  const data = await wrap(key, ttlSeconds, async () => (await axios.get(url, config)).data);
+  const data = await wrap(key, ttlSeconds, async () => (await axios.get(url, { timeout: 10000, ...config })).data);
   return { data };
 };
 
 const status = () => ({ backend: redisReady ? 'redis' : 'memory', redisConfigured: Boolean(process.env.REDIS_URL) });
 
-module.exports = { get, set, del, wrap, hash, cachedGet, feedTtl, status };
+/** The Redis connection when it is usable, else null (used by the rate limiter) */
+const client = () => (redisReady ? redis : null);
+
+module.exports = { client, get, set, del, wrap, hash, cachedGet, feedTtl, status };

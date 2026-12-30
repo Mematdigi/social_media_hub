@@ -3,12 +3,12 @@
 // • Tablet / desktop: full month grid, each day shows its posts as small cards
 //   (status colour, platform icons, time, text). Hover a future day → "+" to plan a post.
 // • Phones: compact month grid with coloured dots; the day agenda sits below it.
-// • Day agenda: timeline of the selected day with Edit / Publish now / View live.
+// • Day agenda: timeline of the selected day with Edit / Publish now / Delete / View live.
 
 import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  ChevronLeft, ChevronRight, Plus, Clock, Pencil, Send, ExternalLink, CalendarDays, Image as ImageIcon, Video, CalendarPlus,
+  ChevronLeft, ChevronRight, Plus, Clock, Pencil, Send, Trash2, ExternalLink, CalendarDays, Image as ImageIcon, Video, CalendarPlus,
 } from 'lucide-react';
 import { PlatformIcon } from '../accounts/PlatformIcon';
 import { PostStatusBadge } from './PostStatusBadge';
@@ -199,7 +199,7 @@ export const MonthGrid = ({ month, data, selected, onSelect, onCreate }) => {
 // ─────────────────────────────────────────────────────────────
 // Day agenda (selected day)
 // ─────────────────────────────────────────────────────────────
-export const DayAgenda = ({ dateKey, posts, onPublish, onCreate }) => {
+export const DayAgenda = ({ dateKey, posts, onPublish, onCreate, onDelete }) => {
   const navigate = useNavigate();
   const date = parseDayKey(dateKey);
   const isPast = dateKey < dayKey(new Date());
@@ -280,6 +280,12 @@ export const DayAgenda = ({ dateKey, posts, onPublish, onCreate }) => {
                       {p.status === 'scheduled' && (
                         <button type="button" onClick={() => onPublish(p.id)} className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold text-emerald-700 hover:bg-emerald-50">
                           <Send className="w-3.5 h-3.5" /> Publish now
+                        </button>
+                      )}
+                      {/* 🆕 Delete a post that isn't live yet (scheduled, draft or failed) */}
+                      {onDelete && p.status !== 'published' && (
+                        <button type="button" onClick={() => onDelete(p.id)} aria-label="Delete this post" className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50">
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
                         </button>
                       )}
                       {links.map((l) => (

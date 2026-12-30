@@ -1,24 +1,39 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Eye, EyeOff, Sparkles } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowRight, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
-import { Label } from '../components/ui/label';
+import { AuthLayout, AuthTabs, WeekPanel } from '../components/auth/AuthLayout';
+import { AuthField } from '../components/auth/AuthField';
 import { toast } from 'sonner';
 import OtpVerification from '../components/auth/OtpVerification';
 
+// "Remember my email" keeps only the address in this browser, never the password
+const EMAIL_KEY = 'socialhub_login_email';
+const savedEmail = () => { try { return localStorage.getItem(EMAIL_KEY) || ''; } catch { return ''; } };
+const saveEmail = (email) => { try { if (email) localStorage.setItem(EMAIL_KEY, email); else localStorage.removeItem(EMAIL_KEY); } catch { /* storage blocked */ } };
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening';
+};
+
 export default function Login() {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(savedEmail);
+  const [rememberEmail, setRememberEmail] = useState(() => Boolean(savedEmail()));
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [challenge, setChallenge] = useState(null); // 🆕 two-step verification step
   
   const { login, verifyOtp, resendOtp } = useAuth();
   const navigate = useNavigate();
+
+  // Typing in a box removes its old error message
+  const edit = (field, set) => (value) => {
+    set(value);
+    setErrors((prev) => ({ ...prev, [field]: undefined, form: undefined }));
+  };
 
   const validate = () => {
     const newErrors = {};
@@ -36,6 +51,7 @@ export default function Login() {
     setLoading(true);
     try {
       const result = await login(email.trim(), password);
+      saveEmail(rememberEmail ? email.trim() : '');
       if (result?.otpRequired) {
         setChallenge(result);
         toast.success(`We emailed a 6-digit code to ${result.email}`);
@@ -60,163 +76,52 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen min-h-[100dvh] flex sh-app-bg">
-      {/* Left side - Image */}
-      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden m-3 mr-0 rounded-[1.75rem] shadow-pop">
-        <div className="absolute inset-0 sh-grad-logo" />
-        <img src="/marketing/dashboard-800.webp" alt="" className="absolute left-10 top-28 w-[115%] max-w-none rounded-2xl shadow-pop" />
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-700/35 via-purple-600/10 to-pink-500/25" />
-        <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-[#1e1240]/85 via-[#2a1657]/40 to-transparent" />
-        <div className="relative z-10 flex flex-col justify-between w-full p-10 xl:p-14">
-          <div className="inline-flex items-center gap-2.5 self-start h-11 pl-1.5 pr-4 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25">
-            <div className="sh-logo-mark !w-8 !h-8 !rounded-[0.625rem]">
-              <Sparkles />
-            </div>
-            <span className="font-heading font-semibold text-white tracking-tight">SocialJug</span>
-          </div>
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-          >
-            <h2 className="max-w-xl text-4xl xl:text-[2.75rem] leading-[1.1] font-heading font-bold text-white mb-4 drop-shadow-sm">
-              Manage all your social media in one place
-            </h2>
-            <p className="max-w-md text-lg text-white/85 leading-relaxed">
-              Create with AI, schedule, reply to comments and track results.
-            </p>
-          </motion.div>
-        </div>
-      </div>
+    <AuthLayout headline="Your week of posts, planned and ready" panel={<WeekPanel />}>
+      {challenge ? (
+        <OtpVerification
+          key={challenge.challengeId}
+          challenge={challenge}
+          onVerify={handleVerify}
+          onResend={() => resendOtp(challenge.challengeId)}
+          onBack={() => { setChallenge(null); setErrors({}); }}
+          showRemember
+          submitLabel="Verify & sign in"
+          backLabel="Back to sign in"
+        />
+      ) : (
+        <>
+          <AuthTabs />
+          <h1 className="font-heading text-[1.75rem] font-bold leading-tight tracking-tight text-slate-900 sm:text-[2rem]">{greeting()}</h1>
+          <p className="mt-1.5 text-slate-600">Sign in to pick up where you left off.</p>
 
-      {/* Right side - Form */}
-      <div className="relative flex-1 flex items-center justify-center px-5 py-10 sm:p-10 overflow-hidden">
-        <span className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full [background:radial-gradient(closest-side,rgb(192 132 252/0.32),transparent)]" />
-        <span className="pointer-events-none absolute -bottom-24 -left-16 w-72 h-72 rounded-full [background:radial-gradient(closest-side,rgb(244 114 182/0.24),transparent)]" />
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="relative w-full max-w-[420px]"
-        >
-          {/* Logo */}
-          <Link to="/" className="flex items-center gap-3 mb-8" aria-label="Back to the home page">
-            <div className="sh-logo-mark sh-logo-mark--lg">
-              <Sparkles />
-            </div>
-            <span className="font-heading font-bold text-2xl tracking-tight text-slate-900">SocialJug</span>
-          </Link>
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+            <AuthField id="email" label="Email" icon={Mail} type="email" valid={/^\S+@\S+\.\S{2,}$/.test(email)} value={email} onChange={edit('email', setEmail)} error={errors.email} autoComplete="email" placeholder="you@example.com" data-testid="login-email" />
+            <AuthField id="password" label="Password" icon={Lock} type="password" value={password} onChange={edit('password', setPassword)} error={errors.password} autoComplete="current-password" data-testid="login-password" />
 
-          <div className="sh-card p-6 sm:p-8 shadow-pop">
-
-          {challenge ? (
-            <OtpVerification
-              key={challenge.challengeId}
-              challenge={challenge}
-              onVerify={handleVerify}
-              onResend={() => resendOtp(challenge.challengeId)}
-              onBack={() => { setChallenge(null); setErrors({}); }}
-              showRemember
-              submitLabel="Verify & sign in"
-              backLabel="Back to sign in"
-            />
-          ) : (
-          <>
-          <h1 className="text-[1.75rem] sm:text-3xl font-heading font-bold text-slate-900 mb-1.5">
-            Welcome back
-          </h1>
-          <p className="text-slate-500 mb-7">
-            Sign in to your account to continue
-          </p>
-
-          <form onSubmit={handleSubmit} className="space-y-5">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                data-testid="login-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className={`h-12 bg-slate-50/60 focus-visible:bg-white ${
-                  errors.email ? 'border-red-300 focus-visible:border-red-500 focus-visible:ring-red-500/15' : ''
-                }`}
-              />
-              {errors.email && (
-                <span className="block text-[0.8125rem] font-medium text-red-600">{errors.email}</span>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  data-testid="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className={`h-12 bg-slate-50/60 focus-visible:bg-white pr-12 ${
-                    errors.password ? 'border-red-300 focus-visible:border-red-500 focus-visible:ring-red-500/15' : ''
-                  }`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
-                >
-                  {showPassword ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
-                </button>
-              </div>
-              {errors.password && (
-                <span className="block text-[0.8125rem] font-medium text-red-600">{errors.password}</span>
-              )}
-            </div>
+            <label className="flex min-h-[2.75rem] cursor-pointer items-center gap-3 text-sm text-slate-700">
+              <input type="checkbox" checked={rememberEmail} onChange={(e) => setRememberEmail(e.target.checked)} className="h-5 w-5 rounded accent-indigo-600" />
+              Remember my email on this device
+            </label>
 
             {errors.form && (
-              <div className="sh-callout bg-red-50 border-red-200">
+              <div role="alert" className="sh-callout border-red-200 bg-red-50">
                 <p className="text-red-700">{errors.form}</p>
               </div>
             )}
 
-            <Button
-              type="submit"
-              data-testid="login-submit"
-              disabled={loading}
-              className="w-full h-12 rounded-xl text-[0.9375rem]"
-            >
+            <Button type="submit" data-testid="login-submit" disabled={loading} className="group h-12 w-full rounded-xl text-base">
               {loading ? (
                 <span className="flex items-center gap-2">
-                  <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Signing in...
+                  <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                  Signing in…
                 </span>
               ) : (
-                'Sign In'
+                <>Sign in <ArrowRight className="h-[18px] w-[18px] transition-transform group-hover:translate-x-1" /></>
               )}
             </Button>
           </form>
-          </>
-          )}
-          </div>
-
-          <p className="mt-6 text-center text-sm text-slate-500">
-            Don't have an account?{' '}
-            <Link
-              to="/register"
-              className="font-semibold text-indigo-600 hover:text-indigo-700"
-            >
-              Sign up
-            </Link>
-          </p>
-          <div className="mt-5 flex items-center justify-center gap-1 text-xs font-medium text-slate-400">
-            {/* <Link to='/privacy-policy'>Privacy Policy</Link> */}
-            <a href="/privacy-policy" rel="noopener noreferrer" className="px-1.5 py-1 rounded-md hover:text-indigo-600 transition-colors">Privacy Policy</a>
-            <span aria-hidden="true" className="text-slate-300">|</span>
-            <a href="/terms-condition" rel="noopener noreferrer" className="px-1.5 py-1 rounded-md hover:text-indigo-600 transition-colors">Terms & Conditions</a>
-          </div>
-        </motion.div>
-      </div>
-    </div>
+        </>
+      )}
+    </AuthLayout>
   );
 }

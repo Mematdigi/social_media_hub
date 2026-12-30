@@ -21,6 +21,11 @@ const platformResultSchema = new mongoose.Schema({
   error:          { type: String, default: null },
   publishedAt:    { type: Date,   default: null },
   permalinkUrl:   { type: String, default: null },
+  attemptedAt:    { type: Date },
+  pageName:       { type: String },
+  likes:          { type: Number },
+  comments:       { type: Number },
+  views:          { type: Number },
   pages:          { type: [pageResultSchema], default: [] },
 }, { _id: false });
 

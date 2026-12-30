@@ -1,6 +1,7 @@
 // routes/public.js — endpoints for the public website (no sign-in)
 //   GET  /api/public/plans  → prices as set on the Admin page (no user data)
 //   POST /api/public/demo   → save a demo request and email the team
+//   GET  /api/public/trends → live Google Trends (India) + upcoming festivals for the home page (cached 30 min)
 //
 // .env (optional): DEMO_NOTIFY_EMAIL=sales@company.com   (falls back to ADMIN_EMAILS)
 const express        = require('express');
@@ -9,8 +10,35 @@ const DemoRequest    = require('../models/DemoRequest');
 const credits        = require('../services/creditService');
 const mail           = require('../services/mailService');
 const logger         = require('../utils/logger');
+const trends         = require('../services/trendsService');
 
 const router = express.Router();
+
+// Live trends for the website: titles, search volume, a picture and one news source. Nothing user-specific.
+router.get('/trends', async (req, res) => {
+  try {
+    const [google, holidays] = await Promise.all([
+      trends.safely('Google Trends', () => trends.fetchGoogleTrends('IN')),
+      trends.safely('Holidays', () => trends.fetchHolidays('IN', 45)),
+    ]);
+    const safeUrl = (u) => (/^https:\/\//i.test(String(u || '')) ? String(u) : '');
+    res.set('Cache-Control', 'public, max-age=600');
+    res.json({
+      updatedAt: new Date().toISOString(),
+      trends: (google.data || []).slice(0, 8).map((t) => ({
+        title: String(t.title || '').slice(0, 80),
+        traffic: String(t.traffic || '').slice(0, 12),
+        picture: safeUrl(t.picture),
+        source: String(t.news?.[0]?.source || '').slice(0, 40),
+        headline: String(t.news?.[0]?.title || '').slice(0, 140),
+      })),
+      festivals: (holidays.data || []).slice(0, 4).map((h) => ({ name: String(h.name).slice(0, 60), date: h.date })),
+    });
+  } catch (error) {
+    logger.error('Public trends failed', error.message);
+    res.json({ trends: [], festivals: [] });
+  }
+});
 
 router.get('/plans', async (req, res) => {
   try {
@@ -65,7 +93,7 @@ router.post('/demo', async (req, res) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date) || Number.isNaN(day) || day < Date.now() - 2 * 24 * HOUR || day > Date.now() + 366 * 24 * HOUR) return bad('Pick a date within the next year');
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(data.time)) return bad('Pick a time');
 
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
+    const ip = req.ip || '';
     if (overLimit(`ip:${ip}`, 5) || overLimit('all', 60)) return res.status(429).json({ detail: 'Too many requests. Please try again later.' });
 
     await DemoRequest.create({ id: uuidv4(), ...data });

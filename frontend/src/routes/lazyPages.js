@@ -17,6 +17,8 @@ const loaders = {
   '/register': () => import(/* webpackChunkName: "page-register" */ '../pages/Register'),
   '/privacy-policy': () => import(/* webpackChunkName: "page-legal-privacy" */ '../pages/PrivacyPolicy'),
   '/terms-condition': () => import(/* webpackChunkName: "page-legal-terms" */ '../pages/TermsCondition'),
+  '/delete-account': () => import(/* webpackChunkName: "page-delete-account" */ '../pages/DeleteAccount'),
+  '/404': () => import(/* webpackChunkName: "page-not-found" */ '../pages/NotFound'),
   '/dashboard': () => import(/* webpackChunkName: "page-dashboard" */ '../pages/Dashboard'),
   '/accounts': () => import(/* webpackChunkName: "page-accounts" */ '../pages/Accounts'),
   '/posts': () => import(/* webpackChunkName: "page-posts" */ '../pages/Posts'),
@@ -28,6 +30,7 @@ const loaders = {
   '/agent': () => import(/* webpackChunkName: "page-agent" */ '../pages/AIAgent'),
   '/credits': () => import(/* webpackChunkName: "page-credits" */ '../pages/Credits'),
   '/admin': () => import(/* webpackChunkName: "page-admin" */ '../pages/Admin'),
+  '/invoices': () => import(/* webpackChunkName: "page-invoices" */ '../pages/Invoices'), // 🆕
 };
 
 const started = new Map();
@@ -83,6 +86,8 @@ export const Login = page('/login');
 export const Register = page('/register');
 export const PrivacyPolicy = page('/privacy-policy');
 export const TermsAndConditions = page('/terms-condition');
+export const DeleteAccount = page('/delete-account');
+export const NotFound = page('/404');
 export const Dashboard = page('/dashboard');
 export const Accounts = page('/accounts');
 export const Posts = page('/posts');
@@ -94,6 +99,7 @@ export const Analytics = page('/analytics');
 export const AIAgent = page('/agent');
 export const Credits = page('/credits');
 export const Admin = page('/admin');
+export const Invoices = page('/invoices'); // 🆕
 
 // Start downloading the page for the current URL immediately — in parallel with
 // the sign-in check — instead of waiting for it (removes a network waterfall).

@@ -12,9 +12,9 @@ import { getPlatformConfig } from '../../utils/platformConfig';
 import { cn } from '../../lib/utils';
 import { accountsAPI } from '../../services/api';
 import { toast } from 'sonner';
+import { openOAuthPopup } from '../../services/oauthPopup';
 import { MetaBetaAccess, loadStatus as loadMetaAccess } from './MetaBetaAccess'; // 🆕 Facebook/Instagram beta access
 
-const API_URL   = process.env.REACT_APP_BACKEND_URL;
 const TOKEN_KEY = 'socialhub_token';
 
 export const PlatformCard = ({
@@ -37,15 +37,6 @@ export const PlatformCard = ({
   const config = getPlatformConfig(platform);
 
   const getAuthToken = () => localStorage.getItem(TOKEN_KEY);
-
-  const getUserId = () => {
-    const token = getAuthToken();
-    if (!token) return null;
-    try {
-      const payload = JSON.parse(atob(token.split('.')[1]));
-      return payload.user_id || payload._id || payload.id || payload.userId || null;
-    } catch { return null; }
-  };
 
   const isTokenExpired = () => {
     const token = getAuthToken();
@@ -75,47 +66,19 @@ export const PlatformCard = ({
       window.location.href = '/login';
       return;
     }
-    const userId = getUserId();
-    if (!userId) {
-      setConnectError('You must be logged in.');
-      return;
-    }
     setConnecting(true);
 
-    const authUrl = `${API_URL}/api/accounts/oauth/${platformName}?user_id=${userId}`;
-    openPopupContainer(authUrl, `${platformName}_oauth`);
-  };
-
-  // ════════════════════════════════════════════════════════════
-  // Shared Layout Wrapper Tool
-  // ════════════════════════════════════════════════════════════
-  const openPopupContainer = (url, targetName) => {
-    const w = 600;
-    const h = 720;
-    const left = (window.screen.width - w) / 2;
-    const top = (window.screen.height - h) / 2;
-
-    const popup = window.open(
-      url,
-      targetName,
-      `width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no`
-    );
-
-    if (!popup) {
-      console.error('❌ Popup blocked');
-      setConnecting(false);
-      setConnectError('Popup blocked. Please allow popups for this site and try again.');
-      return;
-    }
-
+    const { popup, ready } = openOAuthPopup(platformName);
+    ready.catch((err) => { setConnecting(false); setConnectError(err.message); });
+    if (!popup) return;
     popupRef.current = popup;
-    const checkPopup = setInterval(() => {
+    clearInterval(intervalRef.current);
+    intervalRef.current = setInterval(() => {
       if (popup.closed) {
-        clearInterval(checkPopup);
+        clearInterval(intervalRef.current);
         setConnecting(false); // Reset button state when popup closes
       }
     }, 500);
-    intervalRef.current = checkPopup;
   };
 
   const connectThreadsPopup = () => {
@@ -141,12 +104,7 @@ export const PlatformCard = ({
       window.location.href = '/login';
       return;
     }
-    const userId = getUserId();
-    if (!userId) {
-      setConnectError('You must be logged in.');
-      return;
-    }
-    window.location.href = `${API_URL}/api/accounts/oauth/${platform}?user_id=${userId}`;
+    accountsAPI.initiateOAuth(platform).catch((err) => setConnectError(err.response?.data?.detail || 'Could not start the connection.'));
   };
 
   // ════════════════════════════════════════════════════════════
@@ -224,7 +182,12 @@ export const PlatformCard = ({
       >
         <div className="flex items-start justify-between mb-4">
           <PlatformIcon platform={platform} size="lg" showBackground />
-          {connected ? (
+          {connected && account?.needsReconnect ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
+              <AlertCircle className="w-3 h-3" />
+              Reconnect needed
+            </span>
+          ) : connected ? (
             <Badge variant="connected">
               <Check className="w-3 h-3 mr-1" />
               Connected
@@ -286,7 +249,17 @@ export const PlatformCard = ({
                 </div>
               )}
             </div>
-            
+
+            {/* 🆕 The platform signed this account out — posts to it fail until it is reconnected */}
+            {account.needsReconnect && (
+              <div className="mb-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
+                <p>{account.reconnectMessage || 'This account was signed out. Reconnect it to keep publishing.'}</p>
+                {oauthSupported && (
+                  <Button size="sm" className="mt-2 w-full" onClick={handleConnect}>Reconnect {config.name}</Button>
+                )}
+              </div>
+            )}
+
             <Button
               data-testid={`disconnect-${platform}`}
               variant="outline"

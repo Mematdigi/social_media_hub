@@ -169,18 +169,17 @@ const syncAccount = async (account) => {
     for (const c of comments) {
       const isOld = Date.now() - c.receivedAt.getTime() > MARK_READ_AFTER_DAYS * 864e5;
       const res = await Message.updateOne(
-        { externalId: c.externalId, platform: c.platform },
+        { userId: account.userId, externalId: c.externalId, platform: c.platform },
         {
           $setOnInsert: {
             id: uuidv4(),
-            userId: account.userId,
             accountId: account.id,
             type: 'comment',
             isRead: firstSync && isOld,
             receivedAt: c.receivedAt,
-            source: 'api',
           },
           $set: {
+            source: 'api', // also repairs comments saved before this field existed
             senderName: c.senderName,
             senderHandle: c.senderHandle,
             senderAvatar: c.senderAvatar,
@@ -196,7 +195,7 @@ const syncAccount = async (account) => {
           },
         },
         { upsert: true }
-      );
+      ).catch((e) => { if (e.code === 11000) return {}; throw e; }); // old index still there: see scripts/migrate-inbox-index.js
       if (res.upsertedCount) newMessages += 1;
     }
 
@@ -228,7 +227,7 @@ const syncUser = (userId) => {
 // Reply on the platform
 // ═════════════════════════════════════════════════════════════
 const reply = async (message, text) => {
-  const account = await SocialAccount.findOne({ id: message.accountId });
+  const account = await SocialAccount.findOne({ id: message.accountId, userId: message.userId });
   if (!account) throw new PlatformError('The account for this message is no longer connected', 'permission');
   const platform = message.platform;
 

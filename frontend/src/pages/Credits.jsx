@@ -6,9 +6,11 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { Link } from 'react-router-dom';
 import { Check, Crown, FileText, Image as ImageIcon, Loader2, Sparkles, Video, X, Zap, Clock, CreditCard, Smartphone, Landmark, FlaskConical, Building2, Phone, Mail, MessageCircle } from 'lucide-react';
 import { PageWrapper } from '../components/layout/PageWrapper';
 import { PageHeader } from '../components/layout/PageHeader';
+import { CheckoutDialog, PaymentReceipt } from '../components/credits/CheckoutDialog';
 import { creditsAPI, paymentsAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { cn } from '../lib/utils';
@@ -289,6 +291,9 @@ const Credits = () => {
   const [history, setHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
   const [busy, setBusy] = useState(null);
+  const [checkout, setCheckout] = useState(null); // 🆕 { pack, test } — billing details + price before paying
+  const [receipt, setReceipt] = useState(null);   // 🆕 invoice shown right after paying
+  const closeCheckout = useCallback(() => setCheckout(null), []);
 
   const load = useCallback(async () => {
     try {
@@ -306,7 +311,7 @@ const Credits = () => {
   useEffect(() => { load(); loadPayments(); }, [load, loadPayments]);
 
   // 🆕 Dummy (test) payment
-  const testPay = async (pack) => {
+  const testPayNow = async (pack) => {
     setBusy(pack.id);
     try {
       const { data: order } = await paymentsAPI.dummyOrder(pack.id);
@@ -321,8 +326,8 @@ const Credits = () => {
   const finishTest = async (outcome, method) => {
     try {
       const { data: done } = await paymentsAPI.dummyComplete({ orderId: testOrder.orderId, outcome, method });
-      toast.success(`Test payment successful — ${done.packName} credits added!`);
       setTestOrder(null);
+      setReceipt({ test: true, packName: done.packName, paymentId: done.paymentId, invoice: done.invoice });
     } catch (error) {
       toast.error(errorText(error, 'Test payment failed.'));
       if (outcome === 'failed') setTestOrder(null);
@@ -333,7 +338,7 @@ const Credits = () => {
   };
 
   // 🆕 Razorpay checkout
-  const pay = async (pack) => {
+  const payNow = async (pack) => {
     setBusy(pack.id);
     try {
       if (!(await loadRazorpay())) throw new Error('Could not load Razorpay. Check your internet connection and try again.');
@@ -346,12 +351,12 @@ const Credits = () => {
           currency: order.currency,
           name: 'SocialJug',
           description: order.description,
-          prefill: { name: user?.name || '', email: user?.email || '' },
+          prefill: { name: user?.name || '', email: user?.email || '', contact: order.phone || '' },
           theme: { color: '#6366F1' },
           handler: async (result) => {
             try {
               const { data: done } = await paymentsAPI.verify(result);
-              toast.success(`Payment received — ${done.packName || pack.name} credits added!`);
+              setReceipt({ packName: done.packName || pack.name, paymentId: done.paymentId, invoice: done.invoice });
             } catch (error) {
               toast.error(errorText(error, 'Payment done, but we could not confirm it yet. Your credits will appear in a few minutes.'));
             } finally {
@@ -372,6 +377,15 @@ const Credits = () => {
     } finally {
       setBusy(null);
     }
+  };
+
+  // Every purchase starts with billing details + price summary, then pays
+  const pay = (pack) => setCheckout({ pack, test: false });
+  const testPay = (pack) => setCheckout({ pack, test: true });
+  const confirmCheckout = (pack) => {
+    const test = checkout?.test;
+    setCheckout(null);
+    if (test) testPayNow(pack); else payNow(pack);
   };
 
   const openHistory = async () => {
@@ -494,6 +508,42 @@ const Credits = () => {
         </>
       )}
 
+      {/* 🆕 ₹1 Starter pack — every user, once */}
+      {data.starter && (online || canTest) && (
+        <section className="mt-8 sm:mt-10 overflow-hidden rounded-2xl border border-indigo-200 bg-gradient-to-br from-indigo-50 via-white to-pink-50 p-5 sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white"><Sparkles className="w-3.5 h-3.5" />Try everything for ₹{data.starter.price}</p>
+              <h2 className="mt-2 font-heading text-xl font-bold text-slate-900">{data.starter.name}</h2>
+              <p className="mt-1 max-w-xl text-sm text-slate-600">
+                1 AI post, 1 AI image and 1 AI video credit for ₹{data.starter.price}{gstPercent ? ` + ${gstPercent}% GST` : ''}, with a proper GST invoice. One per account.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-indigo-700 ring-1 ring-indigo-100"><FileText className="w-3.5 h-3.5" />1 post</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-pink-700 ring-1 ring-pink-100"><ImageIcon className="w-3.5 h-3.5" />1 image</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-amber-800 ring-1 ring-amber-100"><Video className="w-3.5 h-3.5" />1 video</span>
+              </div>
+            </div>
+            {data.starter.used ? (
+              <span className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-emerald-50 px-5 text-sm font-semibold text-emerald-700"><Check className="w-4 h-4" />Already used</span>
+            ) : (
+              <div className="flex shrink-0 flex-col items-stretch gap-2">
+                <button type="button" onClick={() => (testOnly ? testPay(data.starter) : pay(data.starter))} disabled={busy === data.starter.id}
+                  className="inline-flex h-11 items-center justify-center rounded-xl px-6 text-sm font-semibold text-white shadow sh-btn-gradient disabled:opacity-60">
+                  {busy === data.starter.id ? <Loader2 className="w-4 h-4 animate-spin" /> : `Buy for ₹${data.starter.price}`}
+                </button>
+                {canTest && !testOnly && online && (
+                  <button type="button" onClick={() => testPay(data.starter)} className="text-xs font-semibold text-amber-700 hover:text-amber-900">Test payment (no money)</button>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      {checkout && <CheckoutDialog pack={checkout.pack} test={checkout.test} onClose={closeCheckout} onConfirm={confirmCheckout} />}
+      {receipt && <PaymentReceipt receipt={receipt} onClose={() => setReceipt(null)} />}
+
       {testOrder && <DummyCheckout order={testOrder} onResult={finishTest} onClose={() => setTestOrder(null)} />}
       {testOnly && (
         <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -531,6 +581,9 @@ const Credits = () => {
                 <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold capitalize', p.status === 'paid' ? STATUS_STYLE.approved : STATUS_STYLE.rejected)}>
                   {p.status}
                 </span>
+                {p.status === 'paid' && (
+                  <Link to="/invoices" className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 shadow-sm hover:border-indigo-300">Invoice</Link>
+                )}
               </div>
             ))}
           </div>

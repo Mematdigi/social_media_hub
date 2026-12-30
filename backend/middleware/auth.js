@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'socialhub_super_secret_jwt_key_2024';
+const { jwtSecret } = require('../config/secrets');
 
 const authMiddleware = async (req, res, next) => {
   try {
@@ -12,9 +12,9 @@ const authMiddleware = async (req, res, next) => {
     }
     
     const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, jwtSecret(), { algorithms: ['HS256'] });
     
-    const user = await User.findOne({ id: decoded.user_id }).select('-password -_id -__v');
+    const user = await User.findOne({ id: decoded.user_id }).select('-password -trustedDevices -_id -__v').lean();
     
     if (!user) {
       return res.status(401).json({ detail: 'User not found' });
@@ -23,7 +23,6 @@ const authMiddleware = async (req, res, next) => {
     req.user = user;
     next();
   } catch (error) {
-    console.log('Auth error:', error.message); // ← ADD THIS
     if (error.name === 'TokenExpiredError') {
       return res.status(401).json({ detail: 'Token has expired' });
     }

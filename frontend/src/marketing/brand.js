@@ -2,5 +2,5 @@
 export const BRAND = {
   name: 'SocialJug',
   company: 'Memat Digi Pvt. Ltd.',
-  email: 'hello@mematdigi.com', // shown if the server has no Enterprise email set
+  email: 'support@mematdigi.com', // shown if the server has no Enterprise email set
 };
