@@ -93,7 +93,7 @@ router.post('/demo', async (req, res) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date) || Number.isNaN(day) || day < Date.now() - 2 * 24 * HOUR || day > Date.now() + 366 * 24 * HOUR) return bad('Pick a date within the next year');
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(data.time)) return bad('Pick a time');
 
-    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
+    const ip = req.ip || '';
     if (overLimit(`ip:${ip}`, 5) || overLimit('all', 60)) return res.status(429).json({ detail: 'Too many requests. Please try again later.' });
 
     await DemoRequest.create({ id: uuidv4(), ...data });

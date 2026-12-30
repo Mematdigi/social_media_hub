@@ -1,6 +1,5 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
-const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const Post = require('../models/Post');
@@ -12,68 +11,20 @@ const { publishPostToPlatforms } = require('../services/publishService');
 const { claimForPublish, accountsStillToPublish, mergeResults } = require('../services/publishGuard'); // 🆕 no double posts
 const { encrypt, decrypt } = require('../utils/encryption');
 const axios = require('axios');
+const { hasForeignAccounts, FOREIGN, accountForResult, sameAccount, notLiveYet, retryFailed } = require('../services/publishActions');
+const { searchRegex: toRegex, paging } = require('../utils/query');
 const cache = require('../services/cacheService'); // 🆕 Redis/memory cache for live platform reads
 // 🆕 Cached YouTube list calls (search.list alone costs 100 quota units)
 const ytList = (youtube, accountId, resource, args) =>
   cache.wrap(`yt:${accountId}:${resource}:${cache.hash(args)}`, cache.feedTtl(), async () => ({ data: (await youtube[resource].list(args)).data }));
-const sharp = require('sharp');
 
 const router = express.Router();
 
-const uploadDir = path.join(__dirname, '../uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-function getSafeShortFilename(originalname) {
-  // ✨ FIX: Strip Windows "C:\fakepath\" backslashes before processing the filename
-  const normalizedName = originalname.replace(/\\/g, '/').split('/').pop();
-  const ext = path.extname(normalizedName);
-  let baseName = path.basename(normalizedName, ext);
-  baseName = baseName.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '_');
-  if (baseName.length > 20) baseName = baseName.substring(0, 20);
-  const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-  return `${uniqueSuffix}-${baseName}${ext}`;
-}
-
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) { cb(null, uploadDir); },
-  filename: function (req, file, cb) { cb(null, getSafeShortFilename(file.originalname)); }
-});
-
-const upload = multer({
-  storage: storage,
-  limits: { fileSize: 500 * 1024 * 1024 },
-  fileFilter: function (req, file, cb) {
-    const allowedMimes = [
-      'image/jpeg', 'image/png', 'image/gif', 'image/webp',
-      'video/mp4', 'video/quicktime', 'video/x-msvideo',
-      'video/x-matroska', 'video/webm', 'video/ogg'
-    ];
-    if (allowedMimes.includes(file.mimetype)) cb(null, true);
-    else cb(new Error('Invalid file type'), false);
-  }
-});
-
-router.post('/upload', authMiddleware, (req, res) => {
-  const uploadHandler = upload.single('file');
-  uploadHandler(req, res, function (err) {
-    if (err instanceof multer.MulterError) return res.status(400).json({ detail: `Upload Error: ${err.message}` });
-    else if (err) return res.status(400).json({ detail: err.message });
-    if (!req.file) return res.status(400).json({ detail: 'No file uploaded' });
-
-    try {
-      const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
-      const isVideo = req.file.mimetype.startsWith('video');
-      res.json({
-        url: fileUrl, filename: req.file.filename, mediaType: isVideo ? 'VIDEO' : 'IMAGE',
-        mimetype: req.file.mimetype, size: req.file.size
-      });
-    } catch (error) {
-      res.status(500).json({ detail: 'Failed to process file metadata' });
-    }
-  });
-});
+// Uploads: see services/uploadService.js
+const uploads = require('../services/uploadService');
+router.post('/upload', authMiddleware, uploads.single);
+router.post('/upload-chunk', authMiddleware, uploads.chunk);
+router.delete('/upload-chunk/:fileId', authMiddleware, uploads.cancel);
 
 // ✨ FORMAT POST: Now accepts dynamic publisherInfo from the DB
 const formatPost = (post, accounts = [], publisherInfo = null) => ({
@@ -100,7 +51,8 @@ const formatPost = (post, accounts = [], publisherInfo = null) => ({
   youtubeMadeForKids: post.youtubeMadeForKids || false, youtubeThumbnail: post.youtubeThumbnail || null
 });
 
-const getAccountsForPublish = async (accountIds, selectedPageIds = {}) => {
+// userId is required: only this user's own accounts are ever used
+const getAccountsForPublish = async (accountIds, selectedPageIds = {}, userId) => {
   const accounts = [];
   
   // Make sure we have a clean object
@@ -109,7 +61,7 @@ const getAccountsForPublish = async (accountIds, selectedPageIds = {}) => {
     : (selectedPageIds?.toObject ? selectedPageIds.toObject() : selectedPageIds);
 
   for (const accId of accountIds) {
-    const acc = await SocialAccount.findOne({ id: accId }).select('-_id -__v');
+    const acc = await SocialAccount.findOne({ id: accId, userId: String(userId) }).select('-_id -__v');
     if (!acc) continue;
     
     let accObj = acc.toObject ? acc.toObject() : acc;
@@ -156,85 +108,80 @@ const withAttemptTimestamp = (platformResults = []) => {
   return platformResults.map(r => ({ ...r, attemptedAt: r.attemptedAt || now }));
 };
 
-// ✨ THE CRON GUARD: Prevents the 1-minute timer from overlapping itself!
- let isCronRunning = false; 
-
-const processScheduledPosts = async () => {
-  // If the server is still busy uploading a heavy video, skip this minute entirely.
-
-  if (isCronRunning) return; 
-  
-  isCronRunning = true; // Lock the gate
-  
+// ════════════════════════════════════════════════════════════
+// Sending scheduled posts
+//   scheduled → publishing (claimed by one server only) → published / failed
+// While a post is being sent, publishService saves each result and refreshes updatedAt every minute.
+// If the server stops half-way, the post stays "publishing" with an old updatedAt; recoverStuckPosts
+// then marks it failed. It is never sent again automatically, because it may already be live.
+// ════════════════════════════════════════════════════════════
+const publishNextDuePost = async () => {
+  const post = await Post.findOneAndUpdate(
+    { status: 'scheduled', scheduledAt: { $lte: new Date() } },
+    { $set: { status: 'publishing', updatedAt: new Date() } },
+    { new: true, sort: { scheduledAt: 1 }, lean: true },
+  );
+  if (!post) return false;
   try {
-    const now = new Date();
-    
-    while (true) {
-      // 🔒 ATOMIC LOCK: Instantly change to 'published' so no other system can touch it
-      const postDoc = await Post.findOneAndUpdate(
-        { status: 'scheduled', scheduledAt: { $lte: now } },
-        { $set: { status: 'published', updatedAt: new Date() } },
-        { new: true } 
-      );
+    const accounts = notLiveYet(post, await getAccountsForPublish(post.accountIds || [], post.selectedPages || {}, post.userId));
+    const result = accounts.length
+      ? await publishPostToPlatforms(post, accounts)
+      : { status: 'failed', platformResults: [{ platform: post.platforms?.[0] || 'account', accountId: post.accountIds?.[0], status: 'failed', error: 'The account for this post is no longer connected.' }] };
+    await Post.updateOne({ id: post.id }, {
+      status: result.status,
+      platformResults: mergeResults(post.platformResults || [], withAttemptTimestamp(result.platformResults)),
+      publishedAt: new Date(),
+    });
+  } catch (error) {
+    logger.error(`Scheduled publish failed for post ${post.id}`, error);
+    await Post.updateOne({ id: post.id }, { status: 'failed' });
+  }
+  return true;
+};
 
-      // If no more scheduled posts are found, break the loop
-      if (!postDoc) break; 
-
-      try {
-        // Strip Mongoose wrappers so it behaves perfectly for the publisher
-        const post = postDoc.toObject();
-
-        let safeSelectedPages = {};
-        if (post.selectedPages && post.selectedPages instanceof Map) {
-          safeSelectedPages = Object.fromEntries(post.selectedPages);
-        } else if (post.selectedPages) {
-          safeSelectedPages = JSON.parse(JSON.stringify(post.selectedPages));
-        }
-
-        // Pass the perfectly cleaned universal object down to the accounts function
-        const accountsFull = await getAccountsForPublish(post.accountIds || [], safeSelectedPages);
-        const result = await publishPostToPlatforms(post, accountsFull);
-        
-        // Update the database with the final platform metadata (links, timestamps)
-        await Post.updateOne({ id: post.id }, { 
-          status:          result.status, // Remains 'published', or updates to 'failed' if all platforms crashed
-          platformResults: withAttemptTimestamp(result.platformResults),
-          publishedAt:     new Date()
-        });
-        
-      } catch (uploadError) {
-        logger.error(`Scheduled upload failed for post ${postDoc.id}:`, uploadError);
-        // Rollback to 'failed' if a catastrophic crash happens during upload
-        await Post.updateOne({ id: postDoc.id }, { 
-          status: 'failed', 
-          error:  uploadError.message || 'Scheduled publish failed'
-        });
-      }
-    }
+let busy = false;
+const processScheduledPosts = async () => {
+  if (busy) return; // a long video is still uploading
+  busy = true;
+  try {
+    // A few posts at a time, so one big video does not hold up everyone else's posts
+    const lanes = Math.max(1, Number(process.env.SCHEDULER_CONCURRENCY) || 3);
+    await Promise.all(Array.from({ length: lanes }, async () => { while (await publishNextDuePost()); }));
   } catch (error) {
     logger.error('Error processing scheduled posts', error);
   } finally {
-    // ✨ UNLOCK THE GATE: The uploads are 100% finished, the next minute can run normally
-    isCronRunning = false;
+    busy = false;
   }
 };
-
-// Run scheduled posts processor every minute
- setInterval(processScheduledPosts, 5 * 60000);
 
 const STALE_PUBLISHING_MINUTES = 10;
 const recoverStuckPosts = async () => {
   try {
-    const staleCutoff = new Date(Date.now() - STALE_PUBLISHING_MINUTES * 60000);
-    const stuckPosts = await Post.find({ status: 'publishing', updatedAt: { $lte: staleCutoff } });
-    for (const post of stuckPosts) {
-      await Post.updateOne({ id: post.id }, { status: 'failed' });
+    const stale = { status: 'publishing', updatedAt: { $lte: new Date(Date.now() - STALE_PUBLISHING_MINUTES * 60000) } };
+    for (const post of await Post.find(stale).lean()) {
+      const accounts = await SocialAccount.find({ id: { $in: post.accountIds || [] }, userId: post.userId }).select('id accountId platform').lean();
+      const interrupted = notLiveYet(post, accounts).map((a) => ({
+        platform: a.platform, accountId: a.accountId, status: 'failed',
+        error: 'Publishing was interrupted. Check the platform first: the post may already be there. If not, press Retry.',
+      }));
+      const platformResults = mergeResults(post.platformResults || [], withAttemptTimestamp(interrupted));
+      await Post.updateOne({ ...stale, id: post.id }, { status: interrupted.length || !platformResults.length ? 'failed' : 'published', platformResults });
     }
   } catch (error) {
     logger.error('Error recovering stuck posts', error);
   }
 };
-setInterval(recoverStuckPosts, 5 * 60000);
+
+let started = false;
+const startScheduler = () => {
+  if (started) return;
+  started = true;
+  const seconds = Math.max(1, Number(process.env.SCHEDULER_INTERVAL_SECONDS) || 60);
+  setInterval(processScheduledPosts, seconds * 1000);
+  setInterval(recoverStuckPosts, Math.min(seconds, 60) * 1000);
+  processScheduledPosts();
+  logger.info('⏰', `Scheduled posts are checked every ${seconds} seconds`);
+};
 
 router.get('/', authMiddleware, async (req, res) => {
   try {
@@ -247,13 +194,12 @@ router.get('/', authMiddleware, async (req, res) => {
       conditions.push({ $or: [{ accountIds: req.query.channel }, { 'platformResults.pageId': req.query.channel }, { 'platformResults.accountId': req.query.channel }] });
     }
     if (req.query.search && req.query.search.trim() !== '') {
-      const searchRegex = new RegExp(req.query.search, 'i');
+      const searchRegex = toRegex(req.query.search);
       conditions.push({ $or: [{ content: searchRegex }, { youtubeTitle: searchRegex }, { 'platformResults.pageName': searchRegex }] });
     }
     if (conditions.length > 0) query.$and = conditions;
 
-    const page  = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 10;
+    const { page, limit } = paging(req.query);
     const skip  = (page - 1) * limit;
 
     const allAccounts = await SocialAccount.find({ userId: req.user.id, isActive: true });
@@ -433,7 +379,7 @@ router.get('/', authMiddleware, async (req, res) => {
     for (const post of paginatedPosts) {
       for (const r of post.platformResults || []) {
         if (!r.platformPostId || r.status !== 'published') continue;
-        const account = allAccounts.find(a => a.id === r.accountId);
+        const account = allAccounts.find(a => sameAccount(r, a));
         if (!account) continue;
 
         if (r.platform === 'facebook') {
@@ -478,7 +424,7 @@ router.get('/', authMiddleware, async (req, res) => {
       const enrichedResults = (post.platformResults || []).map(r => {
         const liveStats = liveStatsMap[r.platformPostId];
         if (liveStats) { r.likes = liveStats.likes; r.comments = liveStats.comments; if (liveStats.views !== undefined) r.views = liveStats.views; dbModified = true; }
-        const account = allAccounts.find(a => a.id === r.accountId);
+        const account = allAccounts.find(a => sameAccount(r, a));
         const pageName = r.pages?.[0]?.pageName || r.pageName || account?.accountName || null;
         return { platform: r.platform, accountId: r.accountId, platformPostId: r.platformPostId || null, status: r.status, error: r.error || null, publishedAt: r.publishedAt ? new Date(r.publishedAt).toISOString() : null, attemptedAt: r.attemptedAt ? new Date(r.attemptedAt).toISOString() : null, pageName: pageName, permalinkUrl: r.permalinkUrl || (r.platform === 'twitter' ? `https://x.com/i/status/${r.platformPostId}` : null), likes: r.likes ?? null, comments: r.comments ?? null, views: r.views ?? null, pages: (r.pages || []).map(p => ({ pageId: p.pageId, pageName: p.pageName, postId: p.postId || null, status: p.status, error: p.error || null })) };
       });
@@ -568,7 +514,7 @@ router.get('/:postId', authMiddleware, async (req, res) => {
     if (!post) return res.status(404).json({ detail: 'Post not found' });
     const accounts = [];
     for (const accId of post.accountIds || []) {
-      const acc = await SocialAccount.findOne({ id: accId }).select('-accessToken -refreshToken -_id -__v');
+      const acc = await SocialAccount.findOne({ id: accId, userId: req.user.id }).select('-accessToken -refreshToken -_id -__v');
       if (acc) accounts.push(safeAccount(acc));
     }
     const currentUser = await User.findOne({ id: req.user.id });
@@ -586,6 +532,7 @@ router.post('/', authMiddleware, async (req, res) => {
     
     if (!content && !youtubeTitle) return res.status(400).json({ detail: 'Content or Title is required' });
     if (!accountIds || accountIds.length === 0) return res.status(400).json({ detail: 'At least one account must be selected' });
+    if (await hasForeignAccounts(req.user.id, accountIds)) return res.status(403).json({ detail: FOREIGN });
 
     const tenSecondsAgo = new Date(Date.now() - 10000);
     const duplicatePost = await Post.findOne({ userId: req.user.id, content: content?.trim(), createdAt: { $gte: tenSecondsAgo } });
@@ -594,7 +541,7 @@ router.post('/', authMiddleware, async (req, res) => {
 
     const platforms = [];
     for (const accId of accountIds) {
-      const acc = await SocialAccount.findOne({ id: accId }).select('platform');
+      const acc = await SocialAccount.findOne({ id: accId, userId: req.user.id }).select('platform');
       if (acc) platforms.push(acc.platform);
     }
 
@@ -619,8 +566,7 @@ router.post('/', authMiddleware, async (req, res) => {
 
     if (postStatus === 'publishing') {
       try {
-        const accountsFull = await getAccountsForPublish(accountIds, selectedPages);
-        console.log("accountsFull",accountsFull)
+        const accountsFull = await getAccountsForPublish(accountIds, selectedPages, req.user.id);
         const result = await publishPostToPlatforms(post, accountsFull);
         post.status = result.status;
         post.platformResults = withAttemptTimestamp(result.platformResults);
@@ -648,7 +594,7 @@ router.delete('/:postId', authMiddleware, async (req, res) => {
       for (const result of post.platformResults || []) {
         if (result.status !== 'published' || !result.platformPostId) continue;
         try {
-          const account = await SocialAccount.findOne({ id: result.accountId });
+          const account = await accountForResult(result, req.user.id);
           if (!account) continue;
           if (result.platform === 'facebook') {
             const pageToken = getPageTokenForPost(account, result.platformPostId);
@@ -681,6 +627,7 @@ router.put('/:postId', authMiddleware, async (req, res) => {
     const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
     if (!post) return res.status(404).json({ detail: 'Post not found' });
 
+    if (accountIds && await hasForeignAccounts(req.user.id, accountIds)) return res.status(403).json({ detail: FOREIGN });
     const historicalMap = {};
     if (post.platformResults && post.platformResults.length > 0) {
       post.platformResults.forEach(r => { historicalMap[r.platform.toLowerCase()] = { platformPostId: r.platformPostId, publishedAt: r.publishedAt, permalinkUrl: r.permalinkUrl, pages: r.pages || [] }; });
@@ -702,7 +649,7 @@ router.put('/:postId', authMiddleware, async (req, res) => {
 
     if (post.status === 'publishing') {
       try {
-        const accountsFull = await getAccountsForPublish(post.accountIds || [], post.selectedPages || {});
+        const accountsFull = await getAccountsForPublish(post.accountIds || [], post.selectedPages || {}, req.user.id);
         const result = await publishPostToPlatforms(post, accountsFull);
         post.status = result.status; post.platformResults = withAttemptTimestamp(result.platformResults);
         post.publishedAt = new Date();
@@ -713,7 +660,7 @@ router.put('/:postId', authMiddleware, async (req, res) => {
     }
     else if (post.status === 'published' && post.platformResults.length > 0) {
       try {
-        const accounts = await getAccountsForPublish(post.accountIds || [], post.selectedPages || {});
+        const accounts = await getAccountsForPublish(post.accountIds || [], post.selectedPages || {}, req.user.id);
         post.platformResults = (post.platformResults || []).map(r => { const history = historicalMap[r.platform.toLowerCase()]; if (history) { r.platformPostId = history.platformPostId; r.pages = history.pages; r.status = 'published'; } return r; });
         const toPublish = accountsStillToPublish(post, accounts); // 🆕 don't re-post where it's already live
         const syncResult = toPublish.length ? await publishPostToPlatforms(post, toPublish) : { platformResults: [] };
@@ -738,14 +685,13 @@ router.post('/:postId/publish', authMiddleware, async (req, res) => {
     const { selectedPages = {} } = req.body;
     const hasPages = selectedPages && Object.keys(selectedPages).length > 0;
 
-    const accountsFull = await getAccountsForPublish(post.accountIds || [], hasPages ? selectedPages : (post.selectedPages || {}));
+    const accountsFull = notLiveYet(post, await getAccountsForPublish(post.accountIds || [], hasPages ? selectedPages : (post.selectedPages || {}), req.user.id));
 
     try {
       const result = await publishPostToPlatforms(post, accountsFull);
-      await Post.updateOne({ id: req.params.postId }, {
-        status: result.status, platformResults: withAttemptTimestamp(result.platformResults), publishedAt: new Date()
-      });
-      res.json({ message: 'Post published', status: result.status, platformResults: result.platformResults });
+      const platformResults = mergeResults(post.platformResults || [], withAttemptTimestamp(result.platformResults));
+      await Post.updateOne({ id: req.params.postId }, { status: result.status, platformResults, publishedAt: new Date() });
+      res.json({ message: 'Post published', status: result.status, platformResults });
     } catch (publishError) {
       await Post.updateOne({ id: req.params.postId }, { status: 'failed' });
       res.status(500).json({ detail: 'Failed to publish post' });
@@ -753,105 +699,7 @@ router.post('/:postId/publish', authMiddleware, async (req, res) => {
   } catch (error) { res.status(500).json({ detail: 'Failed to publish post' }); }
 });
 
-router.post('/:postId/retry-failed', authMiddleware, async (req, res) => {
-  try {
-    const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
-    if (!post) return res.status(404).json({ detail: 'Post not found' });
-
-    const failedResults = (post.platformResults || []).filter(r => r.status === 'failed');
-    if (failedResults.length === 0) return res.status(400).json({ detail: 'No failed platforms to retry' });
-
-    const failedAccountIds = [...new Set(failedResults.map(r => r.accountId))];
-    await Post.updateOne({ id: post.id }, { status: 'publishing', updatedAt: new Date() });
-
-    try {
-      const accountsFull = await getAccountsForPublish(failedAccountIds, post.selectedPages || {});
-      const retryPostShape = { ...(post.toObject ? post.toObject() : post), accountIds: failedAccountIds };
-      const result = await publishPostToPlatforms(retryPostShape, accountsFull);
-
-      const resultMap = {};
-      withAttemptTimestamp(result.platformResults).forEach(r => { resultMap[`${r.platform}:${r.accountId}`] = r; });
-
-      const mergedResults = (post.platformResults || []).map(r => {
-        const key = `${r.platform}:${r.accountId}`;
-        return resultMap[key] || r; 
-      });
-
-      const overallStatus = mergedResults.some(r => r.status === 'failed') ? 'failed' : 'published';
-
-      await Post.updateOne({ id: post.id }, {
-        status: overallStatus, platformResults: mergedResults, publishedAt: new Date()
-      });
-      res.json({ message: 'Retry complete', status: overallStatus, platformResults: mergedResults });
-    } catch (retryError) {
-      await Post.updateOne({ id: post.id }, { status: 'failed' });
-      res.status(500).json({ detail: 'Retry failed' });
-    }
-  } catch (error) { res.status(500).json({ detail: 'Failed to retry post' }); }
-});
-
-const chunkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 500 * 1024 * 1024 } });
-router.post('/upload-chunk', authMiddleware, chunkUpload.single('file'), async (req, res) => {
-  try {
-    const { chunkIndex, totalChunks, uploadId, fileId, originalName, mimeType } = req.body;
-    const fileIdentifier = fileId || uploadId;
-    if (!req.file) return res.status(400).json({ success: false, detail: 'No chunk uploaded' });
-    if (!fileIdentifier || chunkIndex === undefined || totalChunks === undefined) return res.status(400).json({ success: false, detail: 'Missing required chunk fields' });
-
-    const chunksDir = path.join(__dirname, '../uploads/chunks');
-    const sessionDir = path.join(chunksDir, fileIdentifier);
-    if (!fs.existsSync(sessionDir)) fs.mkdirSync(sessionDir, { recursive: true });
-
-    const chunkPath = path.join(sessionDir, `chunk_${chunkIndex}`);
-    fs.writeFileSync(chunkPath, req.file.buffer);
-
-    const uploadedChunks = fs.readdirSync(sessionDir).filter(f => f.startsWith('chunk_'));
-    const allChunksUploaded = uploadedChunks.length === parseInt(totalChunks);
-
-    if (!allChunksUploaded) {
-      return res.status(200).json({ success: true, message: `Chunk ${chunkIndex} uploaded`, progress: Math.round((uploadedChunks.length / totalChunks) * 100) });
-    }
-
-    const sortedChunks = uploadedChunks.sort((a, b) => parseInt(a.split('_')[1]) - parseInt(b.split('_')[1])).map(f => fs.readFileSync(path.join(sessionDir, f)));
-    const fileBuffer = Buffer.concat(sortedChunks);
-
-    const isVideo = mimeType?.startsWith('video');
-    const timestamp = Date.now();
-    
-    // ✨ FIX: Strip Windows backslashes in chunk upload as well
-    const normalizedOriginalName = originalName.replace(/\\/g, '/').split('/').pop();
-    let cleanName = path.parse(normalizedOriginalName).name.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '_');
-    if (cleanName.length > 20) cleanName = cleanName.substring(0, 20);
-
-    if (isVideo) {
-      const filename = `${timestamp}-${cleanName}.mp4`;
-      const filepath = path.join(__dirname, '../uploads', filename);
-      fs.writeFileSync(filepath, fileBuffer);
-      const stats = fs.statSync(filepath);
-      fs.rmSync(sessionDir, { recursive: true });
-      return res.status(200).json({ success: true, url: `https://${req.get('host')}/uploads/${filename}`, filename: filename, mediaType: 'VIDEO', mimetype: 'video/mp4', size: stats.size });
-    } else {
-      const filename = `${timestamp}-${cleanName}.jpg`;
-      const filepath = path.join(__dirname, '../uploads', filename);
-      try {
-        await sharp(fileBuffer).rotate().resize(1080, 1080, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85, progressive: false, mozjpeg: true, density: 72 }).toFile(filepath);
-        const stats = fs.statSync(filepath);
-        fs.rmSync(sessionDir, { recursive: true });
-        return res.status(200).json({ success: true, url: `https://${req.get('host')}/uploads/${filename}`, filename: filename, mediaType: 'IMAGE', mimetype: 'image/jpeg', size: stats.size });
-      } catch (sharpError) {
-        fs.rmSync(sessionDir, { recursive: true });
-        return res.status(500).json({ success: false, detail: `Image processing failed: ${sharpError.message}` });
-      }
-    }
-  } catch (error) { res.status(500).json({ success: false, detail: error.message || 'Failed to upload chunk' }); }
-});
-
-router.delete('/upload-chunk/:fileId', authMiddleware, (req, res) => {
-  try {
-    const sessionDir = path.join(__dirname, '../uploads/chunks', req.params.fileId);
-    if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true });
-    res.status(200).json({ success: true, message: 'Upload cancelled' });
-  } catch (error) { res.status(500).json({ success: false, detail: error.message }); }
-});
+router.post('/:postId/retry-failed', authMiddleware, retryFailed(getAccountsForPublish));
 
 module.exports = router;
+module.exports.startScheduler = startScheduler;

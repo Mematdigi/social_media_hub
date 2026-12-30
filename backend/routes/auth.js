@@ -1,5 +1,5 @@
 const express = require('express');
-const bcrypt = require('bcryptjs');
+const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
 const User = require('../models/User');
@@ -7,7 +7,8 @@ const authMiddleware = require('../middleware/auth');
 const logger = require('../utils/logger');
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'socialhub_super_secret_jwt_key_2024';
+const { jwtSecret } = require('../config/secrets');
+const limits = require('../middleware/rateLimit');
 const JWT_EXPIRATION = '7d';
 
 // Helper to format user response
@@ -36,7 +37,18 @@ const otp = require('../services/otpService');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const clientIp = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || '';
+const clientIp = (req) => req.ip || ''; // Express works it out safely (TRUST_PROXY in server.js)
+
+// New accounts always get a lower-case email. The slow "any case" search below reads every user, so it only
+// runs while accounts with capital letters still exist (checked once an hour).
+let mixedCase = { at: 0, value: null };
+const hasMixedCaseEmails = async () => {
+  if (Date.now() - mixedCase.at > 3600e3) {
+    mixedCase.at = Date.now();
+    mixedCase.value = User.exists({ email: { $regex: '[A-Z]' } }).then(Boolean).catch(() => { mixedCase.at = 0; return true; });
+  }
+  return mixedCase.value;
+};
 
 // Emails were saved as typed before — find them regardless of upper/lower case
 const findUserByEmail = async (email) => {
@@ -44,10 +56,12 @@ const findUserByEmail = async (email) => {
   if (!clean) return null;
   return (await User.findOne({ email: clean }))
     || (await User.findOne({ email: clean.toLowerCase() }))
-    || User.findOne({ email: { $regex: `^${escapeRegex(clean)}$`, $options: 'i' } });
+    || ((await hasMixedCaseEmails()) ? User.findOne({ email: { $regex: `^${escapeRegex(clean)}$`, $options: 'i' } }) : null);
 };
 
-const issueSession = (user) => jwt.sign({ user_id: user.id }, JWT_SECRET, { expiresIn: JWT_EXPIRATION });
+const DUMMY_HASH = bcrypt.hashSync(uuidv4(), 12);
+
+const issueSession = (user) => jwt.sign({ user_id: user.id }, jwtSecret(), { expiresIn: JWT_EXPIRATION });
 
 const sendOtpError = (res, err, fallback) => {
   if (err instanceof otp.OtpError) return res.status(err.status).json({ detail: err.message, ...err.extra });
@@ -61,7 +75,7 @@ const isSkipEmail = (email) => String(process.env.OTP_SKIP_EMAILS || '').split('
   .includes(String(email || '').trim().toLowerCase());
 
 // POST /api/auth/register
-router.post('/register', async (req, res) => {
+router.post('/register', limits.limitByIp('register', 30, 3600), async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim().slice(0, 80);
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -102,10 +116,21 @@ router.post('/login', async (req, res) => {
     const deviceToken = req.body?.deviceToken;
 
     logger.info('🔐', `Login attempt for ${email}`);
+    // Only wrong passwords count: 10 per account and 100 per network (offices share one IP) in 15 minutes
+    const accountKey = `login:email:${email.toLowerCase().slice(0, 200)}`;
+    const ipKey = `login:ip:${req.ip}`;
+    const [byAccount, byIp] = await Promise.all([limits.peek(accountKey), limits.peek(ipKey)]);
+    if (byAccount.count >= 10 || byIp.count >= 100) {
+      return limits.tooMany(res, Math.max(byAccount.retryAfter, byIp.retryAfter), 'Too many wrong passwords. Please wait 15 minutes and try again.');
+    }
     const user = await findUserByEmail(email);
-    if (!user || !password || !(await bcrypt.compare(password, user.password))) {
+    // Always compare something, so the answer takes the same time whether or not the email exists
+    const matches = await bcrypt.compare(password, user?.password || DUMMY_HASH);
+    if (!user || !password || !matches) {
+      await Promise.all([limits.hit(accountKey, 900), limits.hit(ipKey, 900)]);
       return res.status(401).json({ detail: 'Invalid email or password' });
     }
+    await limits.reset(accountKey);
 
     // 🆕 Accounts that never get a code (e.g. Meta / Google app reviewers, who can't read our emails).
     //    backend/.env:  OTP_SKIP_EMAILS=reviewer@socialjug.com   (comma-separated; remove after review)
@@ -128,7 +153,7 @@ router.post('/login', async (req, res) => {
 });
 
 // POST /api/auth/verify-otp
-router.post('/verify-otp', async (req, res) => {
+router.post('/verify-otp', limits.limitByIp('otp', 60, 900), async (req, res) => {
   try {
     const { challengeId, code, rememberDevice } = req.body || {};
     const ch = await otp.verify(challengeId, code);
@@ -168,7 +193,7 @@ router.post('/verify-otp', async (req, res) => {
 });
 
 // POST /api/auth/resend-otp
-router.post('/resend-otp', async (req, res) => {
+router.post('/resend-otp', limits.limitByIp('otp', 60, 900), async (req, res) => {
   try {
     res.json(await otp.resend(req.body?.challengeId));
   } catch (error) {

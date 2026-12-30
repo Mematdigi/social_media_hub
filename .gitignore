@@ -4,7 +4,6 @@
 .idea/
 .vscode/
 
-package-lock.json
 
 # Dependencies
 node_modules/
@@ -105,5 +104,7 @@ backend/uploads/*
 backend/twitter-cookies-*.json
 # Sensitive session cookies
 backend/twitter-cookies-*.json
-backend/package-lock.json
-frontend/package-lock.json
+
+# Keep the example settings (no secrets inside)
+!backend/.env.example
+!frontend/.env.example

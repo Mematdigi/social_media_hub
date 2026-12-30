@@ -128,10 +128,7 @@ const buildAuthUrl = (platform, clientId, redirectUri, state) => {
   });
 
   // Platform-specific parameter additions
-  if (platform === 'twitter') {
-    params.append('code_challenge', 'challenge');
-    params.append('code_challenge_method', 'plain');
-  }
+  // X (Twitter) is built in routes/accounts.js with a random PKCE verifier
 
   return `${config.authUrl}?${params.toString()}`;
 };

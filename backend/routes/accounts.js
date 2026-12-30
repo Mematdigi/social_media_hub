@@ -10,7 +10,13 @@ const authMiddleware= require('../middleware/auth');
 const { encrypt, decrypt } = require('../utils/encryption');
 const logger        = require('../utils/logger');
 const { buildAuthUrl } = require('../config/oauth');
-const jwt           = require('jsonwebtoken');
+const oauth         = require('../services/oauthTicketService');
+
+// Platforms whose login is finished in this file. Snapchat and Instagram (direct) have their own files.
+const CONNECTABLE = ['facebook', 'instagram', 'youtube', 'twitter', 'x'];
+const START_PLATFORMS = [...CONNECTABLE, 'snapchat', 'instagram-direct'];
+// Demo accounts are for local development only
+const demoAllowed = () => process.env.NODE_ENV === 'development' && process.env.ALLOW_DEMO_ACCOUNTS === 'true';
 
 const router = express.Router();
 
@@ -215,7 +221,12 @@ const saveInstagramAccount = async (userId, accessToken) => {
 const sendPopupMessage = (res, platform, success, message = '') => {
   const FRONTEND_URL = getBaseUrl();
   const safeMsg = String(message).replace(/[^a-zA-Z0-9 _-]/g, ''); 
-  const redirectUrl = `${FRONTEND_URL}/accounts?error=${platform}_failed`;
+  const redirectUrl = `${FRONTEND_URL}/accounts?error=${encodeURIComponent(String(platform))}_failed`.replace(/'/g, '%27');
+
+  // Helmet's default policy blocks inline scripts, so this page could never close itself
+  res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'");
+  const websiteOrigin = (() => { try { return new URL(FRONTEND_URL).origin; } catch { return ''; } })();
+  const safePlatform = String(platform).replace(/[^a-z_-]/gi, '');
 
   return res.send(`
     <!DOCTYPE html>
@@ -227,11 +238,11 @@ const sendPopupMessage = (res, platform, success, message = '') => {
             window.opener.postMessage(
               {
                 source: 'socialhub_oauth',
-                platform: '${platform}',
+                platform: '${safePlatform}',
                 success: ${success},
                 message: '${safeMsg}'
               },
-              '*'
+              '${websiteOrigin}'
             );
             window.close();
           } else {
@@ -268,7 +279,6 @@ const saveYouTubeAccount = async (userId, tokens) => {
     });
   }
 
-  console.log('DEBUG: YouTube API returned channels:', JSON.stringify(channelRes.data.items, null, 2));
 
   if (!channelRes.data.items || channelRes.data.items.length === 0) {
     throw new Error('No YouTube channel found for this Google account.');
@@ -373,23 +383,10 @@ router.get('/platforms', authMiddleware, async (req, res) => {
   }
 });
 
-router.post('/connect/facebook/token', async (req, res) => {
+router.post('/connect/facebook/token', authMiddleware, async (req, res) => {
   try {
     const { accessToken } = req.body;
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ success: false, message: 'No token provided' });
-    }
-
-    const token = authHeader.split(' ')[1];
-    let userId;
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      userId = decoded.user_id;
-    } catch (err) {
-      return res.status(401).json({ success: false, message: 'Invalid or expired session token' });
-    }
-
+    const userId = req.user.id;
     const saved = await saveFacebookAccount(userId, accessToken);
     res.json({
       success:     true,
@@ -402,15 +399,26 @@ router.post('/connect/facebook/token', async (req, res) => {
   }
 });
 
+// Signed-in start: returns a one-time link for the login popup (see services/oauthTicketService.js)
+router.post('/oauth/:platform/start', authMiddleware, async (req, res) => {
+  try {
+    const { platform } = req.params;
+    if (!START_PLATFORMS.includes(platform) && !demoAllowed()) return res.status(400).json({ detail: 'This platform is not available yet.' });
+    res.json({ url: await oauth.startLink(req.user.id, platform) });
+  } catch (error) {
+    logger.error('Could not create the connect link', error.message);
+    res.status(500).json({ detail: 'Could not start the connection. Please try again.' });
+  }
+});
+
 // ═════════════════════════════════════════════════════════════
 // OAUTH INITIATOR
 // ═════════════════════════════════════════════════════════════
 router.get('/oauth/:platform', async (req, res) => {
   try {
     const { platform } = req.params;
-    const { user_id }  = req.query;
-
-    if (!user_id) return res.redirect(`${getBaseUrl()}/accounts?error=no_user`);
+    const user_id = await oauth.userFromStart(req, platform);
+    if (!user_id) return sendPopupMessage(res, platform, false, 'This link has expired. Close this window and press Connect again.');
 
     const platformConfig = PLATFORMS.find(p => p.platform === platform);
     if (!platformConfig) {
@@ -432,13 +440,14 @@ router.get('/oauth/:platform', async (req, res) => {
 
     const credentials = OAUTH_CREDENTIALS[platform];
 
-    if (!credentials?.clientId) {
-      logger.info(`🔗 Demo mode for ${platform}`);
-      return res.redirect(`${getBackendUrl()}/api/accounts/oauth/${platform}/callback?user_id=${user_id}&demo=true`);
+    if (!credentials?.clientId || !CONNECTABLE.includes(platform)) {
+      if (!demoAllowed()) return sendPopupMessage(res, platform, false, `${platformConfig.name} is not available yet`);
+      const demo = await oauth.createState(req, res, { userId: user_id, platform });
+      return res.redirect(`${getBackendUrl()}/api/accounts/oauth/${platform}/callback?demo=true&state=${demo.state}`);
     }
 
     const redirectUri = `${getBackendUrl()}/api/accounts/oauth/${platform}/callback`;
-    const state       = Buffer.from(JSON.stringify({ user_id, platform })).toString('base64');
+    const { state, codeChallenge } = await oauth.createState(req, res, { userId: user_id, platform, pkce: platform === 'twitter' || platform === 'x' });
 
     if (platform === 'facebook' || platform === 'instagram') {
       // 🆕 + read_insights / instagram_manage_insights (real Analytics)
@@ -499,8 +508,8 @@ router.get('/oauth/:platform', async (req, res) => {
         `&scope=${encodeURIComponent(scope)}` +
         `&state=${state}` +
         `&response_type=code` +
-        `&code_challenge=${state}` +       
-        `&code_challenge_method=plain`;    
+        `&code_challenge=${codeChallenge}` +
+        `&code_challenge_method=S256`;
 
       logger.info('🔗', `Redirecting popup to clean X.com OAuth gateway for user ${user_id}`);
       return res.redirect(authUrl);
@@ -510,7 +519,7 @@ router.get('/oauth/:platform', async (req, res) => {
     if (!authUrl) return res.redirect(`${getBaseUrl()}/accounts?error=oauth_config_error`);
     return res.redirect(authUrl);
   } catch (error) {
-    console.log(" account error",error);
+    logger.error('Could not start account connection', error.message);
     return res.redirect(`${getBaseUrl()}/accounts?error=oauth_init_failed`);
   }
 });
@@ -521,25 +530,20 @@ router.get('/oauth/:platform', async (req, res) => {
 router.get('/oauth/:platform/callback', async (req, res) => {
   try {
     const { platform } = req.params;
-    const { code, state, user_id: directUserId, demo, error } = req.query;
+    const { code, demo, error } = req.query;
 
     if (error) {
       return sendPopupMessage(res, platform, false, 'Authorization was denied');
     }
 
-    let userId = directUserId;
-    if (state && !userId) {
-      try {
-        const decoded = JSON.parse(Buffer.from(state, 'base64').toString());
-        userId = decoded.user_id;
-      } catch {
-        return sendPopupMessage(res, platform, false, 'Invalid state');
-      }
-    }
+    // The state is single-use, expires, and must come back in the browser that started the login
+    const ticket = await oauth.checkState(req, platform);
+    if (!ticket) return sendPopupMessage(res, platform, false, 'This login link has expired. Please press Connect again');
+    const { userId } = ticket;
 
-    if (!userId) return sendPopupMessage(res, platform, false, 'Missing user_id');
+    if (!code && !(demo === 'true' && demoAllowed())) return sendPopupMessage(res, platform, false, 'The platform did not confirm the login');
 
-    if (demo === 'true' || !code) {
+    if (demo === 'true' && demoAllowed()) {
       const account = new SocialAccount({
         id:             uuidv4(),
         userId,
@@ -606,7 +610,7 @@ router.get('/oauth/:platform/callback', async (req, res) => {
           code,
           grant_type: 'authorization_code',
           redirect_uri: redirectUri,
-          code_verifier: state 
+          code_verifier: ticket.codeVerifier
         }),
         {
           headers: {
@@ -629,7 +633,7 @@ router.get('/oauth/:platform/callback', async (req, res) => {
       await SocialAccount.findOneAndUpdate(
         { userId, platform: 'twitter', accountId: twitterUser.id },
         {
-          id:             uuidv4(),
+          $setOnInsert:   { id: uuidv4() }, // reconnecting keeps the id, so scheduled posts still find it
           userId,
           platform:       'twitter',
           accountName:    twitterUser.name || twitterUser.username,
@@ -647,8 +651,7 @@ router.get('/oauth/:platform/callback', async (req, res) => {
       return sendPopupMessage(res, platform, true);
     }
 
-    logger.info('🔗', `${platform} OAuth callback code unhandled falling back`);
-    return sendPopupMessage(res, platform, true);
+    return sendPopupMessage(res, platform, false, 'This platform is not available yet');
 
   } catch (err) {
     const errMsg = err.response?.data?.error_description || err.response?.data?.error?.message || err.message || 'OAuth failed';

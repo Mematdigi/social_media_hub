@@ -4,7 +4,9 @@ const logger      = require('../utils/logger');
 const { google }  = require('googleapis');
 const fs          = require('fs');
 const path        = require('path');
-const axios       = require('axios'); // ✨ THIS IS THE MISSING LINE!
+const axios       = require('axios');
+const Post        = require('../models/Post');
+const { mergeResults } = require('./publishGuard');
 
 // ═══════════════════════════════════════════════════════════════
 // PLATFORM PUBLISHERS
@@ -36,7 +38,7 @@ facebook: async ({ pageToken, pageId, content, mediaUrls, mediaType }) => {
         let isTempFile = false;
 
         const filename = mediaUrl.split('/').pop();
-        const decodedFilename = decodeURIComponent(filename);
+        const decodedFilename = path.basename(decodeURIComponent(filename)); // basename: "..%2F.env" must not leave /uploads
         const localFilePath = path.join(__dirname, '../uploads', decodedFilename);
 
         if (fs.existsSync(localFilePath)) {
@@ -757,7 +759,19 @@ const markSignedOut = async (account, message = '') => {
   } catch (e) { logger.error('Could not mark account as signed out', e.message); }
 };
 
+// Keeps a post that is being sent marked as alive, and saves each finished account at once.
+// If the server stops, we then know exactly which accounts are already live.
+const saveProgress = (post, results) => Post.updateOne(
+  { id: post.id, status: 'publishing' },
+  { $set: { updatedAt: new Date(), ...(results ? { platformResults: mergeResults(post.platformResults || [], results) } : {}) } },
+).catch((e) => logger.error('Could not save publish progress', e.message));
+
 const publishPostToPlatforms = async (post, accounts) => {
+  const alive = setInterval(() => saveProgress(post), 60 * 1000);
+  try { return await publishAll(post, accounts); } finally { clearInterval(alive); }
+};
+
+const publishAll = async (post, accounts) => {
   const platformResults = [];
 
   for (const account of accounts) {
@@ -783,6 +797,7 @@ const publishPostToPlatforms = async (post, accounts) => {
         error:     error.message,
       });
     }
+    if (accounts.length > 1) await saveProgress(post, platformResults);
   }
 
   const allFailed   = platformResults.every(r => r.status === 'failed');

@@ -32,7 +32,7 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && !isAuthForm) {
       localStorage.removeItem('socialhub_token');
       // An expired session must not bounce a visitor off the public website
-      const onWebsite = ['/', '/about', '/features', '/pricing', '/book-demo'].includes(window.location.pathname);
+      const onWebsite = ['/', '/about', '/features', '/pricing', '/book-demo', '/privacy-policy', '/terms-condition', '/delete-account'].includes(window.location.pathname);
       if (!onWebsite) window.location.href = '/login';
     }
     return Promise.reject(error);
@@ -172,9 +172,9 @@ initiateOAuth: async (platform) => {
     });
   }
 
-  // All other platforms — full redirect
-  const userId = payload.user_id || payload._id || payload.id || payload.userId;
-  window.location.href = `${API_URL}/api/accounts/oauth/${platform}?user_id=${userId}`;
+  // All other platforms — full redirect to a one-time link made for the signed-in user
+  const { data } = await api.post(`/accounts/oauth/${platform}/start`);
+  window.location.href = data.url;
 },
 };
 

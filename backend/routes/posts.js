@@ -1,6 +1,5 @@
 const express = require('express');
 const { v4: uuidv4 } = require('uuid');
-const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const Post = require('../models/Post');
@@ -11,6 +10,8 @@ const { publishPostToPlatforms } = require('../services/publishService');
 const { findRecentDuplicate, claimForPublish, accountsStillToPublish, mergeResults } = require('../services/publishGuard'); // 🆕 no double posts
 const { encrypt, decrypt } = require('../utils/encryption');
 const axios = require('axios');
+const { hasForeignAccounts, FOREIGN, accountForResult, sameAccount, notLiveYet, retryFailed } = require('../services/publishActions');
+const { searchRegex: toRegex, paging } = require('../utils/query');
 const cache = require('../services/cacheService'); // 🆕 Redis/memory cache for live platform reads
 const aiUsage = require('../services/aiUsageService'); // 🆕 links AI cost (text, images, video) to the post
 // 🆕 Cached YouTube list calls (search.list alone costs 100 quota units)
@@ -27,73 +28,11 @@ const {
 const router = express.Router();
 const User = require('../models/User');
 
-const sharp = require('sharp');
-
-
-// ════════════════════════════════════════════════════════════
-// Configure Multer for File Uploads
-// ════════════════════════════════════════════════════════════
-const uploadDir = path.join(__dirname, '../uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, uploadDir);
-  },
-  filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    const safeName = file.originalname.replace(/[^a-zA-Z0-9.]/g, '_');
-    cb(null, uniqueSuffix + '-' + safeName);
-  }
-});
-
-const upload = multer({
-  storage: storage,
-  limits: {     fileSize: 1024 * 1024 * 1024  }, // 100MB
-  fileFilter: function (req, file, cb) {
-    const allowedMimes = [
-      // Images
-      'image/jpeg', 'image/png', 'image/gif', 'image/webp',
-      // Videos
-      'video/mp4', 'video/quicktime', 'video/x-msvideo',
-      'video/x-matroska', 'video/webm', 'video/ogg'
-    ];
-    if (allowedMimes.includes(file.mimetype)) {
-      cb(null, true);
-    } else {
-      cb(new Error('Invalid file type'), false);
-    }
-  }
-});
-
-// ════════════════════════════════════════════════════════════
-// POST /api/posts/upload - File Upload Endpoint
-// ════════════════════════════════════════════════════════════
-router.post('/upload', authMiddleware, upload.single('file'), (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ detail: 'No file uploaded' });
-    }
-
-    // ✅ CORRECT - hardcoded https
-    const fileUrl = `https://${req.get('host')}/uploads/${req.file.filename}`;
-    const isVideo = req.file.mimetype.startsWith('video');
-    const mediaType = isVideo ? 'VIDEO' : 'IMAGE';
-
-    res.json({
-      url: fileUrl,
-      filename: req.file.filename,
-      mediaType: mediaType,
-      mimetype: req.file.mimetype,
-      size: req.file.size
-    });
-  } catch (error) {
-    logger.error('Failed to upload file', error);
-    res.status(500).json({ detail: 'Failed to upload file' });
-  }
-});
+// Uploads: see services/uploadService.js
+const uploads = require('../services/uploadService');
+router.post('/upload', authMiddleware, uploads.single);
+router.post('/upload-chunk', authMiddleware, uploads.chunk);
+router.delete('/upload-chunk/:fileId', authMiddleware, uploads.cancel);
 
 // ════════════════════════════════════════════════════════════
 // Helper Functions
@@ -186,7 +125,8 @@ const parseMediaRetention = (body = {}, { scheduledAt = null, requireFuture = fa
   return out;
 };
 
-const getAccountsForPublish = async (accountIds, selectedPageIds = {}) => {
+// userId is required: only this user's own accounts are ever used
+const getAccountsForPublish = async (accountIds, selectedPageIds = {}, userId) => {
   const accounts = [];
   
   const safeSelectedPages = selectedPageIds instanceof Map 
@@ -195,7 +135,7 @@ const getAccountsForPublish = async (accountIds, selectedPageIds = {}) => {
 
   for (const accId of accountIds) {
     // 🔥 THE FIX: Removed the "db." prefix here. It is now just SocialAccount.findOne
-    const acc = await SocialAccount.findOne({ id: accId }).select('-_id -__v');
+    const acc = await SocialAccount.findOne({ id: accId, userId: String(userId) }).select('-_id -__v');
     if (!acc) continue;
     
     let accObj = acc.toObject ? acc.toObject() : acc;
@@ -250,37 +190,6 @@ const withAttemptTimestamp = (platformResults = []) => {
   return platformResults.map(r => ({ ...r, attemptedAt: r.attemptedAt || now }));
 };
 
-// ════════════════════════════════════════════════════════════
-// Check and Process Scheduled Posts
-// ════════════════════════════════════════════════════════════
-const processScheduledPosts = async () => {
-  try {
-    const now = new Date();
-    const scheduledPosts = await Post.find({
-      status: 'scheduled',
-      scheduledAt: { $lte: now }
-    });
-
-    console.log("posting from post.js file")
-    for (const post of scheduledPosts) {
-      const accountsFull = await getAccountsForPublish(post.accountIds || []);
-      const result = await publishPostToPlatforms(post, accountsFull);
-
-      await Post.updateOne({ id: post.id }, {
-        status:          result.status,
-        platformResults: result.platformResults,
-        publishedAt:     new Date()
-      });
-    }
-  } catch (error) {
-    logger.error('Error processing scheduled posts', error);
-  }
-};
-
-
-// // Run scheduled posts processor every minute
-//  setInterval(processScheduledPosts, 60000);
-
 // GET /api/posts - Get All Posts (Ultra-Fast 2-Pass Paginated)
 // ════════════════════════════════════════════════════════════
 router.get('/', authMiddleware, async (req, res) => {
@@ -297,13 +206,12 @@ router.get('/', authMiddleware, async (req, res) => {
       conditions.push({ $or: [{ accountIds: req.query.channel }, { 'platformResults.pageId': req.query.channel }, { 'platformResults.accountId': req.query.channel }] });
     }
     if (req.query.search && req.query.search.trim() !== '') {
-      const searchRegex = new RegExp(req.query.search, 'i');
+      const searchRegex = toRegex(req.query.search);
       conditions.push({ $or: [{ content: searchRegex }, { youtubeTitle: searchRegex }, { 'platformResults.pageName': searchRegex }] });
     }
     if (conditions.length > 0) query.$and = conditions;
 
-    const page  = parseInt(req.query.page, 10) || 1;
-    const limit = parseInt(req.query.limit, 10) || 10;
+    const { page, limit } = paging(req.query);
     const skip  = (page - 1) * limit;
 
     const allAccounts = await SocialAccount.find({ userId: req.user.id, isActive: true });
@@ -476,7 +384,7 @@ router.get('/:postId', authMiddleware, async (req, res) => {
 
     const accounts = [];
     for (const accId of post.accountIds || []) {
-      const acc = await SocialAccount.findOne({ id: accId })
+      const acc = await SocialAccount.findOne({ id: accId, userId: req.user.id })
         .select('-accessToken -refreshToken -_id -__v');
       if (acc) accounts.push(safeAccount(acc));
     }
@@ -540,6 +448,7 @@ router.post('/', authMiddleware, async (req, res) => {
     if (!accountIds || accountIds.length === 0) {
       return res.status(400).json({ detail: 'At least one account must be selected' });
     }
+    if (await hasForeignAccounts(req.user.id, accountIds)) return res.status(403).json({ detail: FOREIGN });
 
     // 🆕 Same submit sent again (double click, or a retry after a slow video upload timed out)?
     //    Return the post we already have instead of creating and publishing a second one.
@@ -562,7 +471,7 @@ router.post('/', authMiddleware, async (req, res) => {
     // ── Resolve platforms ────────────────────────────────────
     const platforms = [];
     for (const accId of accountIds) {
-      const acc = await SocialAccount.findOne({ id: accId }).select('platform');
+      const acc = await SocialAccount.findOne({ id: accId, userId: req.user.id }).select('platform');
       if (acc) platforms.push(acc.platform);
     }
 
@@ -621,7 +530,7 @@ router.post('/', authMiddleware, async (req, res) => {
    // ── Publish immediately if status is 'publishing' ────────
     if (postStatus === 'publishing') {
       try {
-        const accountsFull = await getAccountsForPublish(accountIds, selectedPages);
+        const accountsFull = await getAccountsForPublish(accountIds, selectedPages, req.user.id);
         // ✨ THE FIX: We 'await' the publisher directly so the API blocks until it finishes
         const result = await publishPostToPlatforms(post, accountsFull);
         
@@ -669,7 +578,7 @@ router.delete('/:postId', authMiddleware, async (req, res) => {
         if (result.status !== 'published' || !result.platformPostId) continue;
         
         try {
-          const account = await SocialAccount.findOne({ id: result.accountId });
+          const account = await accountForResult(result, req.user.id);
           if (!account) continue;
 
           // ✅ FACEBOOK: API Deletion is supported
@@ -772,6 +681,7 @@ router.put('/:postId', authMiddleware, async (req, res) => {
     const post = await Post.findOne({ id: req.params.postId, userId: req.user.id });
     if (!post) return res.status(404).json({ detail: 'Post not found' });
 
+    if (accountIds && await hasForeignAccounts(req.user.id, accountIds)) return res.status(403).json({ detail: FOREIGN });
     // 🆕 1. Preserve historical platform results and nested page arrays
     const historicalMap = {};
     if (post.platformResults && post.platformResults.length > 0) {
@@ -911,12 +821,12 @@ router.post('/:postId/publish', authMiddleware, async (req, res) => {
     const { selectedPages = {} } = req.body;
     const hasPages = selectedPages && Object.keys(selectedPages).length > 0;
 
-    const accountsFull = await getAccountsForPublish(post.accountIds || [], hasPages ? selectedPages : (post.selectedPages || {}));
+    const accountsFull = notLiveYet(post, await getAccountsForPublish(post.accountIds || [], hasPages ? selectedPages : (post.selectedPages || {}), req.user.id));
 
     try {
       // ✨ THE FIX: Block the API until the platforms finish
       const result = await publishPostToPlatforms(post, accountsFull);
-      const timestampedResults = withAttemptTimestamp(result.platformResults);
+      const timestampedResults = mergeResults(post.platformResults || [], withAttemptTimestamp(result.platformResults));
       
       await Post.updateOne({ id: req.params.postId }, {
         status: result.status, platformResults: timestampedResults, publishedAt: new Date()
@@ -974,192 +884,7 @@ router.patch('/:postId/media-retention', authMiddleware, async (req, res) => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════
-// POST /upload-chunk - Chunked upload for large files
-// ════════════════════════════════════════════════════════════════
-
-const chunkUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 500 * 1024 * 1024 }
-});
-
-router.post('/upload-chunk', authMiddleware, chunkUpload.single('file'), async (req, res) => {
-
-  try {
-    const { chunkIndex, totalChunks, uploadId, fileId, originalName, mimeType } = req.body;
-    
-    // Accept either uploadId or fileId
-    const fileIdentifier = fileId || uploadId;
-
-    if (!req.file) {
-      return res.status(400).json({ 
-        success: false,
-        detail: 'No chunk uploaded' 
-      });
-    }
-
-    if (!fileIdentifier || chunkIndex === undefined || totalChunks === undefined) {
-      return res.status(400).json({ 
-        success: false,
-        detail: 'Missing fileId/uploadId, chunkIndex, or totalChunks' 
-      });
-    }
-
-    const chunksDir = path.join(__dirname, '../uploads/chunks');
-    const sessionDir = path.join(chunksDir, fileIdentifier);
-
-    // Create folder if needed
-    if (!fs.existsSync(sessionDir)) {
-      fs.mkdirSync(sessionDir, { recursive: true });
-    }
-
-    // Save chunk
-    const chunkPath = path.join(sessionDir, `chunk_${chunkIndex}`);
-    fs.writeFileSync(chunkPath, req.file.buffer);
-
-    logger.info(`[CHUNK] Saved chunk ${chunkIndex}/${totalChunks} for file ${fileIdentifier}`);
-
-    // Check if all chunks are uploaded
-    const uploadedChunks = fs.readdirSync(sessionDir).filter(f => f.startsWith('chunk_'));
-    const allChunksUploaded = uploadedChunks.length === parseInt(totalChunks);
-
-    if (!allChunksUploaded) {
-      return res.status(200).json({
-        success: true,
-        message: `Chunk ${chunkIndex} uploaded`,
-        progress: Math.round((uploadedChunks.length / totalChunks) * 100)
-      });
-    }
-// ✅ ALL CHUNKS RECEIVED - Assemble and process
-   logger.info(`[CHUNK] All chunks received for ${fileIdentifier}, assembling safely...`);
-
-    // 1. Sort the chunk filenames (do NOT read them into memory yet!)
-    const sortedChunkFiles = uploadedChunks.sort((a, b) => {
-      const aNum = parseInt(a.split('_')[1]);
-      const bNum = parseInt(b.split('_')[1]);
-      return aNum - bNum;
-    });
-
-    const isVideo = mimeType?.startsWith('video');
-    const timestamp = Date.now();
-    
-    // 🌟 THE FIX: Safely truncate the original name to a maximum of 100 chars
-    // This prevents OS-level "ENAMETOOLONG" errors if a user uploads a file with a massive name
-    const rawName = path.parse(String(originalName || 'upload')).name;
-    // 🆕 Only safe characters in file names: "My video!?.mp4" broke the /uploads link and the YouTube upload
-    // ("?" and "#" cut the URL, "!" and spaces get encoded differently by browsers and platforms)
-    const cleanName = rawName
-      .normalize('NFKD')
-      .replace(/[^a-zA-Z0-9_-]+/g, '_')
-      .replace(/_+/g, '_')
-      .replace(/^_|_$/g, '')
-      .substring(0, 80) || 'file';
-
-    if (isVideo) {
-      // 🌟 The RAM-Safe Video Assembler
-      const filename = `${timestamp}-${cleanName}.mp4`;
-      const filepath = path.join(__dirname, '../uploads', filename);
-
-      // Create a fresh file
-      if (fs.existsSync(filepath)) fs.unlinkSync(filepath);
-
-      // Read and append chunks 1-by-1 directly to the disk.
-      // This uses almost 0 RAM, no matter how massive the video is!
-      for (const chunkFile of sortedChunkFiles) {
-        const chunkPath = path.join(sessionDir, chunkFile);
-        const chunkData = fs.readFileSync(chunkPath); // Loads only a tiny 5MB chunk into RAM
-        fs.appendFileSync(filepath, chunkData);       // Instantly flushes it to the hard drive
-      }
-
-      // Clean up the temporary chunks folder
-      fs.rmSync(sessionDir, { recursive: true });
-
-      const stats = fs.statSync(filepath);
-      logger.info(`[UPLOAD] Video assembled safely: ${filename} (${stats.size} bytes)`);
-
-      return res.status(200).json({
-        success: true,
-        url: `https://${req.get('host')}/uploads/${filename}`,
-        filename: filename,
-        mediaType: 'VIDEO',
-        mimetype: 'video/mp4',
-        size: stats.size
-      });
-      
-    } else {
-      // IMAGE: Images are very small, so reading them into a Buffer is perfectly safe
-      const sortedBuffers = sortedChunkFiles.map(f => fs.readFileSync(path.join(sessionDir, f)));
-      const fileBuffer = Buffer.concat(sortedBuffers);
-      
-      const filename = `${timestamp}-${cleanName}.jpg`;
-      const filepath = path.join(__dirname, '../uploads', filename);
-
-      try {
-        await sharp(fileBuffer)
-          .rotate()
-          .resize(1080, 1080, { fit: 'inside', withoutEnlargement: true })
-          .jpeg({
-            quality: 85,
-            progressive: false,
-            mozjpeg: true,
-            density: 72
-          })
-          .toFile(filepath);
-
-        const stats = fs.statSync(filepath);
-        const fileUrl = `https://${req.get('host')}/uploads/${filename}`;
-
-        // Clean up chunks
-        fs.rmSync(sessionDir, { recursive: true });
-
-        logger.info(`[UPLOAD] Image assembled: ${filename} (${stats.size} bytes)`);
-
-        return res.status(200).json({
-          success: true,
-          url: fileUrl,
-          filename: filename,
-          mediaType: 'IMAGE',
-          mimetype: 'image/jpeg',
-          size: stats.size
-        });
-      } catch (sharpError) {
-        logger.error(`[UPLOAD] Sharp error: ${sharpError.message}`);
-        fs.rmSync(sessionDir, { recursive: true });
-        return res.status(500).json({
-          success: false,
-          detail: `Image processing failed: ${sharpError.message}`
-        });
-      }
-    } // <-- Closes the if/else (isVideo) block
-
-  } catch (error) { // <-- Closes the main 'try' block for the route
-    logger.error(`[CHUNK] Error: ${error.message}`);
-    res.status(500).json({
-      success: false,
-      detail: error.message || 'Failed to upload chunk'
-    });
-  }
-});
-    
-// ════════════════════════════════════════════════════════════════
-// DELETE /upload-chunk/:fileId - Cancel chunked upload
-// ════════════════════════════════════════════════════════════════
-router.delete('/upload-chunk/:fileId', authMiddleware, (req, res) => {
-  try {
-    const fileId = req.params.fileId;
-    const chunksDir = path.join(__dirname, '../uploads/chunks');
-    const sessionDir = path.join(chunksDir, fileId);
-
-    if (fs.existsSync(sessionDir)) {
-      fs.rmSync(sessionDir, { recursive: true });
-      logger.info(`[CHUNK] Cancelled upload: ${fileId}`);
-    }
-
-    res.status(200).json({ success: true, message: 'Upload cancelled' });
-  } catch (error) {
-    logger.error(`[CHUNK] Cancel error: ${error.message}`);
-    res.status(500).json({ success: false, detail: error.message });
-  }
-});
+// Try again only on the accounts that failed
+router.post('/:postId/retry-failed', authMiddleware, retryFailed(getAccountsForPublish));
 
 module.exports = router;
