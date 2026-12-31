@@ -1,5 +1,5 @@
 // services/insightsService.js — 🆕 REAL analytics from Facebook Pages, Instagram and YouTube
-//
+//````````````````````````````  
 // What is stored: one Analytics document per account per day (date = 'YYYY-MM-DD').
 //   followers        account followers that day (only known for days we synced; null for backfilled days)
 //   reach            unique people who saw content (Meta's "unique media views")
