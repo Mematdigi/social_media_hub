@@ -26,7 +26,7 @@ const gb = (b) => (b / 1024 ** 3).toFixed(2) + ' GB';
       const size = fs.statSync(full).size;
       if (DELETE) fs.unlinkSync(full);
       files++; bytes += size;
-      console.log(`${DELETE ? 'Deleted' : 'Would delete'}  ${(size / 1024 ** 2).toFixed(0).padStart(5)} MB  ${file}`);
+      console.log(`${DELETE ? 'Deleted' : 'Would not delete'}  ${(size / 1024 ** 2).toFixed(0).padStart(5)} MB  ${file}`);
     }
     if (DELETE && allDone) { await Post.updateOne({ id: post.id }, { $set: { mediaDeleted: true, mediaDeletedAt: new Date() } }); cleaned++; }
   }
