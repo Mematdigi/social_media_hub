@@ -1,0 +1,3 @@
+/*! For license information please see page-invoices.f7f85a17.chunk.js.LICENSE.txt */
+"use strict";(self.webpackChunkfrontend=self.webpackChunkfrontend||[]).push([[183],{5469(e,c,n){n.d(c,{A:()=>t});const t=(0,n(7784).A)("arrow-left",[["path",{d:"m12 19-7-7 7-7",key:"1l729n"}],["path",{d:"M19 12H5",key:"x3x0zl"}]])},5087(e,c,n){n.d(c,{A:()=>t});const t=(0,n(7784).A)("eye",[["path",{d:"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0",key:"1nclc0"}],["circle",{cx:"12",cy:"12",r:"3",key:"1v7zrd"}]])}}]);
+//# sourceMappingURL=page-invoices.f7f85a17.chunk.js.map
